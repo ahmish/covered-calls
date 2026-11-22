@@ -33,6 +33,15 @@
     .hint { color:var(--muted); font-size:.85rem; margin:0 0 8px; }
     #summary-section table { background:var(--card); border:1px solid var(--line); border-radius:8px; }
     #summary-section td:nth-child(3) { font-weight:600; }
+    html { scroll-behavior:smooth; }
+    a { color:var(--accent); }
+    .day { margin-top:20px; scroll-margin-top:12px; border-radius:8px; }
+    .day:target { outline:2px solid var(--accent); outline-offset:4px; }
+    .day h3 { display:flex; justify-content:space-between; align-items:baseline; gap:12px;
+              font-size:.95rem; margin:0 0 4px; }
+    .day h3 .meta { color:var(--muted); font-weight:400; font-size:.85rem; }
+    .day h3 a { font-size:.8rem; font-weight:400; }
+    .day tr.lowest td { font-weight:600; }
     .disclaimer { margin-top:28px; font-size:.8rem; color:var(--muted); }
   </style>
 </head>
@@ -56,7 +65,7 @@
 
   <div id="status" role="status"></div>
   <section id="summary-section" hidden>
-    <h2>Lowest qualifying strike by expiration</h2>
+    <h2 id="summary-title">Lowest qualifying strike by expiration</h2>
     <p class="hint" id="summary-hint"></p>
     <div class="tablewrap">
       <table id="summary">
@@ -72,20 +81,27 @@
   </section>
 
   <section id="results-section" hidden>
-    <h2>All qualifying calls</h2>
-    <p class="hint">Sorted by annualized yield.</p>
-    <div class="tablewrap">
-      <table id="results">
-        <thead>
-          <tr>
-            <th>Expiration</th><th>DTE</th><th>Strike</th><th>Bid</th>
-            <th>Prob OTM</th><th>Annualized</th>
-          </tr>
-        </thead>
-        <tbody></tbody>
-      </table>
-    </div>
+    <h2>All qualifying calls by expiration</h2>
+    <p class="hint">Every strike that meets your target, lowest strike first. Bold row = the summary pick.</p>
+    <div id="days"></div>
   </section>
+
+  <template id="day-template">
+    <section class="day">
+      <h3><span><span class="title"></span> <span class="meta"></span></span><a href="#summary-title">↑ Summary</a></h3>
+      <div class="tablewrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Expiration</th><th>DTE</th><th>Strike</th><th>Bid</th>
+              <th>Prob OTM</th><th>Annualized</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+  </template>
 
   <p class="disclaimer">
     Probabilities are model estimates (Black-Scholes using implied volatility), not guarantees.
@@ -97,17 +113,49 @@
   const $ = (id) => document.getElementById(id);
   const pct = (x, d = 1) => (x * 100).toFixed(d) + "%";
 
-  function fillTable(table, rows, toCells) {
+  const dayId = (expiration) => "exp-" + expiration;
+
+  // Cells may be plain values or DOM nodes (e.g. links).
+  function fillTable(table, rows, toCells, rowClass = () => "") {
     const tbody = table.querySelector("tbody");
     tbody.replaceChildren();
     for (const r of rows) {
       const tr = document.createElement("tr");
+      tr.className = rowClass(r);
       for (const c of toCells(r)) {
         const td = document.createElement("td");
-        td.textContent = c;
+        if (c instanceof Node) td.appendChild(c);
+        else td.textContent = c;
         tr.appendChild(td);
       }
       tbody.appendChild(tr);
+    }
+  }
+
+  function linkTo(expiration) {
+    const a = document.createElement("a");
+    a.href = "#" + dayId(expiration);
+    a.textContent = expiration;
+    return a;
+  }
+
+  // One table per expiration, in summary (date) order, rows sorted by strike.
+  function renderDays(summaryRows, results, toCells) {
+    const byDate = new Map(summaryRows.map((s) => [s.expiration, []]));
+    for (const r of results) byDate.get(r.expiration)?.push(r);
+
+    const days = $("days"), template = $("day-template");
+    days.replaceChildren();
+    for (const s of summaryRows) {
+      const rows = byDate.get(s.expiration).sort((a, b) => a.strike - b.strike);
+      const day = template.content.firstElementChild.cloneNode(true);
+      day.id = dayId(s.expiration);
+      day.querySelector(".title").textContent = s.expiration;
+      day.querySelector(".meta").textContent =
+        `${s.days_to_expiry} DTE · ${rows.length} call${rows.length === 1 ? "" : "s"}`;
+      fillTable(day.querySelector("table"), rows, toCells,
+                (r) => (r.strike === s.strike ? "lowest" : ""));
+      days.appendChild(day);
     }
   }
 
@@ -138,13 +186,14 @@
 
       $("summary-hint").textContent =
         `The lowest strike on each date with at least a ${body.min_prob}% modeled chance of expiring OTM (the most premium for your target).`;
-      // Both tables share one column format.
+      // All tables share one column format.
       const toCells = (r) => [
         r.expiration, r.days_to_expiry, r.strike.toFixed(2), r.bid.toFixed(2),
         pct(r.prob_otm), pct(r.annualized_yield, 1),
       ];
-      fillTable($("summary"), body.by_expiration, toCells);
-      fillTable($("results"), body.results, toCells);
+      // Summary dates link down to their detail table.
+      fillTable($("summary"), body.by_expiration, (r) => [linkTo(r.expiration), ...toCells(r).slice(1)]);
+      renderDays(body.by_expiration, body.results, toCells);
       summary.hidden = results.hidden = false;
     } catch (err) {
       status.className = "error";
