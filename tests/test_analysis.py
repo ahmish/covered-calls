@@ -2,7 +2,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from app.analysis import Contract, find_candidates, prob_otm_call
+from app.analysis import Candidate, Contract, find_candidates, lowest_strike_per_expiration, prob_otm_call
 
 TODAY = date(2026, 11, 22)
 
@@ -81,3 +81,19 @@ def test_find_candidates_skips_itm_expired_and_unquoted():
 def test_find_candidates_validates_threshold():
     with pytest.raises(ValueError):
         find_candidates(100, [], min_prob_otm=1.5, today=TODAY)
+
+
+def _cand(exp, strike, bid=1.0):
+    return Candidate(exp, (exp - TODAY).days, strike, bid, bid + 0.1, 0.3, 0.85, bid / 100, 0.1)
+
+
+def test_lowest_strike_per_expiration_picks_min_strike_and_sorts_by_date():
+    near, far = TODAY + timedelta(days=7), TODAY + timedelta(days=30)
+    rows = lowest_strike_per_expiration([
+        _cand(far, 120), _cand(near, 110), _cand(far, 115), _cand(near, 105), _cand(near, 108),
+    ])
+    assert [(r.expiration, r.strike) for r in rows] == [(near, 105), (far, 115)]
+
+
+def test_lowest_strike_per_expiration_empty():
+    assert lowest_strike_per_expiration([]) == []

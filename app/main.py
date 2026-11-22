@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.analysis import find_candidates
+from app.analysis import Candidate, find_candidates, lowest_strike_per_expiration
 from app.data import (
     AlpacaProvider,
     OptionsProvider,
@@ -74,20 +74,23 @@ def recommendations(
         "min_prob": min_prob,
         "max_days": max_days,
         "as_of": today.isoformat(),
-        "results": [
-            {
-                "expiration": c.expiration.isoformat(),
-                "days_to_expiry": c.days_to_expiry,
-                "strike": c.strike,
-                "bid": c.bid,
-                "ask": c.ask,
-                "implied_vol": c.implied_vol,
-                "prob_otm": c.prob_otm,
-                "premium_yield": c.premium_yield,
-                "annualized_yield": c.annualized_yield,
-            }
-            for c in candidates
-        ],
+        # Summary view: one row per expiration, lowest strike meeting the target.
+        "by_expiration": [_candidate_json(c) for c in lowest_strike_per_expiration(candidates)],
+        "results": [_candidate_json(c) for c in candidates],
+    }
+
+
+def _candidate_json(c: Candidate) -> dict:
+    return {
+        "expiration": c.expiration.isoformat(),
+        "days_to_expiry": c.days_to_expiry,
+        "strike": c.strike,
+        "bid": c.bid,
+        "ask": c.ask,
+        "implied_vol": c.implied_vol,
+        "prob_otm": c.prob_otm,
+        "premium_yield": c.premium_yield,
+        "annualized_yield": c.annualized_yield,
     }
 
 

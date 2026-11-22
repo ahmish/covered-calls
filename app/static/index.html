@@ -29,6 +29,10 @@
     th, td { text-align:right; padding:8px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
     th:first-child, td:first-child { text-align:left; }
     th { font-size:.8rem; color:var(--muted); font-weight:600; }
+    h2 { font-size:1rem; margin:24px 0 2px; }
+    .hint { color:var(--muted); font-size:.85rem; margin:0 0 8px; }
+    #summary-section table { background:var(--card); border:1px solid var(--line); border-radius:8px; }
+    #summary-section td:nth-child(3) { font-weight:600; }
     .disclaimer { margin-top:28px; font-size:.8rem; color:var(--muted); }
   </style>
 </head>
@@ -51,17 +55,37 @@
   </form>
 
   <div id="status" role="status"></div>
-  <div class="tablewrap">
-    <table id="results" hidden>
-      <thead>
-        <tr>
-          <th>Expiration</th><th>DTE</th><th>Strike</th><th>Bid</th>
-          <th>Prob OTM</th><th>IV</th><th>Premium</th><th>Annualized</th>
-        </tr>
-      </thead>
-      <tbody></tbody>
-    </table>
-  </div>
+  <section id="summary-section" hidden>
+    <h2>Lowest qualifying strike by expiration</h2>
+    <p class="hint" id="summary-hint"></p>
+    <div class="tablewrap">
+      <table id="summary">
+        <thead>
+          <tr>
+            <th>Expiration</th><th>DTE</th><th>Min strike</th><th>Bid</th>
+            <th>Prob OTM</th><th>Annualized</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="results-section" hidden>
+    <h2>All qualifying calls</h2>
+    <p class="hint">Sorted by annualized yield.</p>
+    <div class="tablewrap">
+      <table id="results">
+        <thead>
+          <tr>
+            <th>Expiration</th><th>DTE</th><th>Strike</th><th>Bid</th>
+            <th>Prob OTM</th><th>Annualized</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
 
   <p class="disclaimer">
     Probabilities are model estimates (Black-Scholes using implied volatility), not guarantees.
@@ -73,9 +97,23 @@
   const $ = (id) => document.getElementById(id);
   const pct = (x, d = 1) => (x * 100).toFixed(d) + "%";
 
+  function fillTable(table, rows, toCells) {
+    const tbody = table.querySelector("tbody");
+    tbody.replaceChildren();
+    for (const r of rows) {
+      const tr = document.createElement("tr");
+      for (const c of toCells(r)) {
+        const td = document.createElement("td");
+        td.textContent = c;
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+    }
+  }
+
   $("form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const status = $("status"), table = $("results"), tbody = table.querySelector("tbody");
+    const status = $("status"), summary = $("summary-section"), results = $("results-section");
     const params = new URLSearchParams({
       ticker: $("ticker").value.trim(),
       min_prob: $("min_prob").value,
@@ -85,32 +123,29 @@
     $("go").disabled = true;
     status.className = "";
     status.textContent = "Loading options chain...";
-    table.hidden = true;
-    tbody.replaceChildren();
+    summary.hidden = results.hidden = true;
 
     try {
       const res = await fetch("/api/recommendations?" + params);
       const body = await res.json();
       if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Invalid input");
 
-      status.textContent = body.results.length
-        ? `${body.ticker} at $${body.spot.toFixed(2)}: ${body.results.length} calls with ≥${body.min_prob}% chance of expiring OTM (sorted by annualized yield).`
+      const n = body.results.length;
+      status.textContent = n
+        ? `${body.ticker} at $${body.spot.toFixed(2)}: ${n} calls with ≥${body.min_prob}% chance of expiring OTM across ${body.by_expiration.length} expirations.`
         : `${body.ticker} at $${body.spot.toFixed(2)}: no calls meet the criteria. Try a lower probability or longer window.`;
+      if (!n) return;
 
-      for (const r of body.results) {
-        const tr = document.createElement("tr");
-        const cells = [
-          r.expiration, r.days_to_expiry, r.strike.toFixed(2), r.bid.toFixed(2),
-          pct(r.prob_otm), pct(r.implied_vol, 0), pct(r.premium_yield, 2), pct(r.annualized_yield, 1),
-        ];
-        for (const c of cells) {
-          const td = document.createElement("td");
-          td.textContent = c;
-          tr.appendChild(td);
-        }
-        tbody.appendChild(tr);
-      }
-      table.hidden = body.results.length === 0;
+      $("summary-hint").textContent =
+        `The lowest strike on each date with at least a ${body.min_prob}% modeled chance of expiring OTM (the most premium for your target).`;
+      // Both tables share one column format.
+      const toCells = (r) => [
+        r.expiration, r.days_to_expiry, r.strike.toFixed(2), r.bid.toFixed(2),
+        pct(r.prob_otm), pct(r.annualized_yield, 1),
+      ];
+      fillTable($("summary"), body.by_expiration, toCells);
+      fillTable($("results"), body.results, toCells);
+      summary.hidden = results.hidden = false;
     } catch (err) {
       status.className = "error";
       status.textContent = err.message;

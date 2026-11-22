@@ -69,3 +69,11 @@ def test_invalid_ticker_422():
 def test_min_prob_out_of_range_422():
     r = client.get("/api/recommendations", params={"ticker": "AAPL", "min_prob": 10})
     assert r.status_code == 422
+
+
+def test_by_expiration_summary_is_lowest_qualifying_strike():
+    body = client.get("/api/recommendations", params={"ticker": "AAPL", "min_prob": 80}).json()
+    assert len(body["by_expiration"]) == len({r["expiration"] for r in body["results"]})
+    row = body["by_expiration"][0]
+    same_date = [r["strike"] for r in body["results"] if r["expiration"] == row["expiration"]]
+    assert row["strike"] == min(same_date)

@@ -114,3 +114,17 @@ def find_candidates(
 
     results.sort(key=lambda r: r.annualized_yield, reverse=True)
     return results
+
+
+def lowest_strike_per_expiration(candidates: list[Candidate]) -> list[Candidate]:
+    """One row per expiration: the lowest strike that still meets the probability target.
+
+    The lowest qualifying strike collects the most premium for that date, so it is the
+    natural single answer per expiration. Sorted by expiration, soonest first.
+    """
+    best: dict[date, Candidate] = {}
+    for c in candidates:
+        current = best.get(c.expiration)
+        if current is None or c.strike < current.strike:
+            best[c.expiration] = c
+    return [best[exp] for exp in sorted(best)]
