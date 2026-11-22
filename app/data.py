@@ -49,6 +49,12 @@ class YFinanceProvider:
         except Exception as exc:
             raise ProviderError(str(exc)) from exc
         if not expirations:
+            # yfinance returns no expirations both when the ticker truly has no options
+            # and when Yahoo rejected the request (e.g. crumb fetch rate-limited with
+            # HTTP 429, which yfinance logs and swallows). Only a real response carries
+            # the underlying quote, so use that to tell the two apart.
+            if not getattr(t, "_underlying", None):
+                raise ProviderError(f"Empty options response for {ticker} (likely rate-limited)")
             raise TickerNotFound(f"{ticker} has no listed options")
 
         cutoff = today + timedelta(days=max_days)
