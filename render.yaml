@@ -11,3 +11,9 @@ services:
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.3
+      # Alpaca market data credentials. sync: false means Render prompts for the
+      # value in the dashboard; it is never stored in this file or the repo.
+      - key: APCA-API-KEY-ID
+        sync: false
+      - key: APCA-API-SECRET-KEY
+        sync: false

@@ -3,6 +3,12 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
+# Secrets: Alpaca keys (APCA-API-KEY-ID / APCA-API-SECRET-KEY) live only in env vars
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
 *.db
 .DS_Store

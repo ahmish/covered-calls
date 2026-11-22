@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import logging
 import re
 from datetime import date
+from functools import lru_cache
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query
@@ -9,7 +11,16 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.analysis import find_candidates
-from app.data import OptionsProvider, ProviderError, TickerNotFound, YFinanceProvider
+from app.data import (
+    AlpacaProvider,
+    OptionsProvider,
+    ProviderError,
+    TickerNotFound,
+    YFinanceProvider,
+    alpaca_credentials,
+)
+
+log = logging.getLogger("uvicorn.error")
 
 STATIC_DIR = Path(__file__).parent / "static"
 TICKER_RE = re.compile(r"^[A-Za-z][A-Za-z.\-]{0,9}$")
@@ -17,7 +28,14 @@ TICKER_RE = re.compile(r"^[A-Za-z][A-Za-z.\-]{0,9}$")
 app = FastAPI(title="Covered Call Finder")
 
 
+@lru_cache(maxsize=1)
 def get_provider() -> OptionsProvider:
+    # Built once so the HTTP client (and its connection pool) is reused.
+    creds = alpaca_credentials()
+    if creds:
+        log.info("Market data provider: Alpaca")
+        return AlpacaProvider(*creds)
+    log.warning("Alpaca credentials not set; falling back to yfinance (unreliable on cloud hosts)")
     return YFinanceProvider()
 
 
@@ -45,7 +63,8 @@ def recommendations(
         contracts = provider.get_calls(ticker, today, max_days)
     except TickerNotFound:
         raise HTTPException(status_code=404, detail=f"No options data found for {ticker}")
-    except ProviderError:
+    except ProviderError as exc:
+        log.warning("Provider error for %s: %s", ticker, exc)
         raise HTTPException(status_code=502, detail="Market data provider error, try again shortly")
 
     candidates = find_candidates(spot, contracts, min_prob / 100.0, today)
