@@ -1,0 +1,80 @@
+from __future__ import annotations
+
+import re
+from datetime import date
+from pathlib import Path
+
+from fastapi import Depends, FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from app.analysis import find_candidates
+from app.data import OptionsProvider, ProviderError, TickerNotFound, YFinanceProvider
+
+STATIC_DIR = Path(__file__).parent / "static"
+TICKER_RE = re.compile(r"^[A-Za-z][A-Za-z.\-]{0,9}$")
+
+app = FastAPI(title="Covered Call Finder")
+
+
+def get_provider() -> OptionsProvider:
+    return YFinanceProvider()
+
+
+@app.get("/api/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+# Plain `def` (not async): FastAPI runs it in a threadpool, which is right for
+# blocking network calls to the data provider.
+@app.get("/api/recommendations")
+def recommendations(
+    ticker: str,
+    min_prob: float = Query(80.0, ge=50.0, le=99.0, description="Min % chance of expiring OTM"),
+    max_days: int = Query(45, ge=1, le=365, description="Look-ahead window in days"),
+    provider: OptionsProvider = Depends(get_provider),
+) -> dict:
+    ticker = ticker.strip().upper()
+    if not TICKER_RE.match(ticker):
+        raise HTTPException(status_code=422, detail="Invalid ticker symbol")
+
+    today = date.today()
+    try:
+        spot = provider.get_spot(ticker)
+        contracts = provider.get_calls(ticker, today, max_days)
+    except TickerNotFound:
+        raise HTTPException(status_code=404, detail=f"No options data found for {ticker}")
+    except ProviderError:
+        raise HTTPException(status_code=502, detail="Market data provider error, try again shortly")
+
+    candidates = find_candidates(spot, contracts, min_prob / 100.0, today)
+    return {
+        "ticker": ticker,
+        "spot": spot,
+        "min_prob": min_prob,
+        "max_days": max_days,
+        "as_of": today.isoformat(),
+        "results": [
+            {
+                "expiration": c.expiration.isoformat(),
+                "days_to_expiry": c.days_to_expiry,
+                "strike": c.strike,
+                "bid": c.bid,
+                "ask": c.ask,
+                "implied_vol": c.implied_vol,
+                "prob_otm": c.prob_otm,
+                "premium_yield": c.premium_yield,
+                "annualized_yield": c.annualized_yield,
+            }
+            for c in candidates
+        ],
+    }
+
+
+@app.get("/", include_in_schema=False)
+def index() -> FileResponse:
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")

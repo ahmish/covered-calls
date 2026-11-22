@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Covered Call Finder</title>
+  <style>
+    :root { --bg:#fafafa; --fg:#1a1a1a; --muted:#666; --line:#ddd; --accent:#1f6feb; --card:#fff; }
+    @media (prefers-color-scheme: dark) {
+      :root { --bg:#111; --fg:#eee; --muted:#999; --line:#333; --accent:#58a6ff; --card:#1a1a1a; }
+    }
+    * { box-sizing: border-box; }
+    body { margin:0; font:16px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
+    main { max-width: 900px; margin: 0 auto; padding: 24px 16px 48px; }
+    h1 { font-size: 1.5rem; margin: 0 0 4px; }
+    .sub { color: var(--muted); margin: 0 0 20px; }
+    form { display:flex; flex-wrap:wrap; gap:12px; align-items:end; background:var(--card);
+           border:1px solid var(--line); border-radius:8px; padding:16px; }
+    label { display:flex; flex-direction:column; font-size:.85rem; color:var(--muted); gap:4px; }
+    input { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px;
+            background:var(--bg); color:var(--fg); width:120px; }
+    button { font:inherit; padding:9px 18px; border:0; border-radius:6px; background:var(--accent);
+             color:#fff; cursor:pointer; }
+    button:disabled { opacity:.6; cursor:wait; }
+    #status { margin: 16px 0; color:var(--muted); }
+    #status.error { color:#d1242f; }
+    .tablewrap { overflow-x:auto; }
+    table { border-collapse:collapse; width:100%; font-variant-numeric: tabular-nums; }
+    th, td { text-align:right; padding:8px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
+    th:first-child, td:first-child { text-align:left; }
+    th { font-size:.8rem; color:var(--muted); font-weight:600; }
+    .disclaimer { margin-top:28px; font-size:.8rem; color:var(--muted); }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Covered Call Finder</h1>
+  <p class="sub">Find calls with at least X% modeled chance of expiring out of the money.</p>
+
+  <form id="form">
+    <label>Ticker
+      <input id="ticker" required maxlength="10" placeholder="AAPL" autocomplete="off">
+    </label>
+    <label>Min % chance OTM
+      <input id="min_prob" type="number" min="50" max="99" step="1" value="80">
+    </label>
+    <label>Max days out
+      <input id="max_days" type="number" min="1" max="365" step="1" value="45">
+    </label>
+    <button id="go" type="submit">Find calls</button>
+  </form>
+
+  <div id="status" role="status"></div>
+  <div class="tablewrap">
+    <table id="results" hidden>
+      <thead>
+        <tr>
+          <th>Expiration</th><th>DTE</th><th>Strike</th><th>Bid</th>
+          <th>Prob OTM</th><th>IV</th><th>Premium</th><th>Annualized</th>
+        </tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <p class="disclaimer">
+    Probabilities are model estimates (Black-Scholes using implied volatility), not guarantees.
+    Market data may be delayed or inaccurate. This is not financial advice.
+  </p>
+</main>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const pct = (x, d = 1) => (x * 100).toFixed(d) + "%";
+
+  $("form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const status = $("status"), table = $("results"), tbody = table.querySelector("tbody");
+    const params = new URLSearchParams({
+      ticker: $("ticker").value.trim(),
+      min_prob: $("min_prob").value,
+      max_days: $("max_days").value,
+    });
+
+    $("go").disabled = true;
+    status.className = "";
+    status.textContent = "Loading options chain...";
+    table.hidden = true;
+    tbody.replaceChildren();
+
+    try {
+      const res = await fetch("/api/recommendations?" + params);
+      const body = await res.json();
+      if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Invalid input");
+
+      status.textContent = body.results.length
+        ? `${body.ticker} at $${body.spot.toFixed(2)}: ${body.results.length} calls with ≥${body.min_prob}% chance of expiring OTM (sorted by annualized yield).`
+        : `${body.ticker} at $${body.spot.toFixed(2)}: no calls meet the criteria. Try a lower probability or longer window.`;
+
+      for (const r of body.results) {
+        const tr = document.createElement("tr");
+        const cells = [
+          r.expiration, r.days_to_expiry, r.strike.toFixed(2), r.bid.toFixed(2),
+          pct(r.prob_otm), pct(r.implied_vol, 0), pct(r.premium_yield, 2), pct(r.annualized_yield, 1),
+        ];
+        for (const c of cells) {
+          const td = document.createElement("td");
+          td.textContent = c;
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+      table.hidden = body.results.length === 0;
+    } catch (err) {
+      status.className = "error";
+      status.textContent = err.message;
+    } finally {
+      $("go").disabled = false;
+    }
+  });
+</script>
+</body>
+</html>
