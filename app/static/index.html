@@ -36,6 +36,7 @@
     .exp-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem;
                 margin-bottom: .6rem; }
     .exp-head .date { font-weight: 700; font-size: 1.05rem; }
+    .date-short { display: none; }                     /* desktop: long date */
     .exp-head small { color: var(--pico-muted-color); white-space: nowrap; }
     .exp summary .toggle { color: var(--pico-primary); }
     .toggle::after { content: " ▾"; display: inline-block; transition: transform .15s; }
@@ -57,6 +58,8 @@
       .stats { grid-template-columns: repeat(2, 1fr); gap: .4rem 1rem; }
       .more .lbl { display: block; }
       .more .stats { padding: .6rem 0; }
+      .date-long { display: none; }                    /* phone: short date */
+      .date-short { display: inline; }
     }
   </style>
 </head>
@@ -114,13 +117,19 @@
   const pct = (x, d = 1) => (x * 100).toFixed(d) + "%";
   const usd = (x, d = 2) => "$" + x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 
-  // "2026-11-23" -> "November 23, 2026". Built from parts so it stays in local time
-  // (new Date("2026-11-23") would parse as UTC and can show the previous day).
-  const dateFmt = new Intl.DateTimeFormat("en-US", { month: "long", day: "2-digit", year: "numeric" });
-  const fmtDate = (iso) => {
+  // Dates render in both formats; CSS shows the long one on desktop and the short one
+  // on phones:  "Monday, November 23, 2026"  /  "Mon, Nov 23, 2026".
+  // Built from parts so it stays in local time (new Date("2026-11-23") parses as UTC
+  // and can show the previous day).
+  const longDate = new Intl.DateTimeFormat("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+  const shortDate = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  function dateLabel(iso) {
     const [y, m, d] = iso.split("-").map(Number);
-    return dateFmt.format(new Date(y, m - 1, d));
-  };
+    const when = new Date(y, m - 1, d);
+    const label = el("span", "date");
+    label.append(el("span", "date-long", longDate.format(when)), el("span", "date-short", shortDate.format(when)));
+    return label;
+  }
 
   // Per-contract premium: bid x 100 shares, shown the same way everywhere.
   const premium = (r) => usd(Math.round(r.bid * 100), 0);
@@ -159,7 +168,7 @@
 
       const head = el("div", "exp-head");
       const title = el("span");
-      title.append(el("span", "date", fmtDate(pick.expiration)), " ",
+      title.append(dateLabel(pick.expiration), " ",
                    el("small", "", `${pick.days_to_expiry} DTE`));
       head.appendChild(title);
 
