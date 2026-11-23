@@ -84,3 +84,17 @@ def test_defaults_match_form():
     body = client.get("/api/recommendations", params={"ticker": "AMZN"}).json()
     assert body["min_prob"] == 90.0
     assert body["max_days"] == 30
+
+
+def test_market_today_uses_new_york_calendar():
+    from datetime import date, datetime, timezone
+
+    from app.main import market_today
+
+    utc = timezone.utc
+    # 7:30pm EST on Nov 22 is already Nov 23 in UTC: still Nov 22 for the market.
+    assert market_today(datetime(2026, 11, 23, 0, 30, tzinfo=utc)) == date(2026, 11, 22)
+    # Just after midnight Eastern (05:30 UTC in winter) is the new day.
+    assert market_today(datetime(2026, 11, 23, 5, 30, tzinfo=utc)) == date(2026, 11, 23)
+    # Daylight saving time: 11:30pm EDT on Jun 30 is 03:30 UTC Jul 1.
+    assert market_today(datetime(2026, 7, 1, 3, 30, tzinfo=utc)) == date(2026, 6, 30)

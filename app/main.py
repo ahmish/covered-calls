@@ -2,9 +2,10 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import date
+from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
@@ -26,6 +27,15 @@ STATIC_DIR = Path(__file__).parent / "static"
 TICKER_RE = re.compile(r"^[A-Za-z][A-Za-z.\-]{0,9}$")
 
 app = FastAPI(title="Covered Call Finder")
+
+# US options expire on the New York calendar. Servers usually run in UTC, which rolls
+# over to "tomorrow" at 7-8pm Eastern and would drop that day's expiration early.
+MARKET_TZ = ZoneInfo("America/New_York")
+
+
+def market_today(now: datetime | None = None) -> date:
+    """Today's date on the US market calendar, regardless of the server's timezone."""
+    return (now or datetime.now(MARKET_TZ)).astimezone(MARKET_TZ).date()
 
 
 @lru_cache(maxsize=1)
@@ -57,7 +67,7 @@ def recommendations(
     if not TICKER_RE.match(ticker):
         raise HTTPException(status_code=422, detail="Invalid ticker symbol")
 
-    today = date.today()
+    today = market_today()
     try:
         spot = provider.get_spot(ticker)
         contracts = provider.get_calls(ticker, today, max_days)
