@@ -77,3 +77,10 @@ def test_by_expiration_summary_is_lowest_qualifying_strike():
     row = body["by_expiration"][0]
     same_date = [r["strike"] for r in body["results"] if r["expiration"] == row["expiration"]]
     assert row["strike"] == min(same_date)
+
+
+def test_defaults_match_form():
+    # Keep in sync with the input values in app/static/index.html.
+    body = client.get("/api/recommendations", params={"ticker": "AMZN"}).json()
+    assert body["min_prob"] == 90.0
+    assert body["max_days"] == 30

@@ -49,8 +49,8 @@ def health() -> dict:
 @app.get("/api/recommendations")
 def recommendations(
     ticker: str,
-    min_prob: float = Query(80.0, ge=50.0, le=99.0, description="Min % chance of expiring OTM"),
-    max_days: int = Query(45, ge=1, le=365, description="Look-ahead window in days"),
+    min_prob: float = Query(90.0, ge=50.0, le=99.0, description="Min % chance of expiring OTM"),
+    max_days: int = Query(30, ge=1, le=365, description="Look-ahead window in days"),
     provider: OptionsProvider = Depends(get_provider),
 ) -> dict:
     ticker = ticker.strip().upper()

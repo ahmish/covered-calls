@@ -7,74 +7,79 @@
   <!-- Pico CSS v2.1.1 (MIT), vendored from npm @picocss/pico -->
   <link rel="stylesheet" href="/static/pico.min.css">
   <style>
-    :root { --bg:#fafafa; --fg:#1a1a1a; --muted:#666; --line:#ddd; --accent:#1f6feb; --card:#fff; }
-    @media (prefers-color-scheme: dark) {
-      :root { --bg:#111; --fg:#eee; --muted:#999; --line:#333; --accent:#58a6ff; --card:#1a1a1a; }
-    }
-    * { box-sizing: border-box; }
-    body { margin:0; font:16px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--fg); }
-    main { max-width: 900px; margin: 0 auto; padding: 24px 16px 48px; }
-    h1 { font-size: 1.5rem; margin: 0 0 4px; }
-    .sub { color: var(--muted); margin: 0 0 20px; }
-    form { display:flex; flex-wrap:wrap; gap:12px; align-items:end; background:var(--card);
-           border:1px solid var(--line); border-radius:8px; padding:16px; }
-    label { display:flex; flex-direction:column; font-size:.85rem; color:var(--muted); gap:4px; }
-    input { font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px;
-            background:var(--bg); color:var(--fg); width:120px; }
-    button { font:inherit; padding:9px 18px; border:0; border-radius:6px; background:var(--accent);
-             color:#fff; cursor:pointer; }
-    button:disabled { opacity:.6; cursor:wait; }
-    #status { margin: 16px 0; color:var(--muted); }
-    #status.error { color:#d1242f; }
-    .tablewrap { overflow-x:auto; }
-    table { border-collapse:collapse; width:100%; font-variant-numeric: tabular-nums; }
-    th, td { text-align:right; padding:8px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
-    th:first-child, td:first-child { text-align:left; }
-    th { font-size:.8rem; color:var(--muted); font-weight:600; }
-    h2 { font-size:1rem; margin:24px 0 2px; }
-    .hint { color:var(--muted); font-size:.85rem; margin:0 0 8px; }
-    #summary-section table { background:var(--card); border:1px solid var(--line); border-radius:8px; }
-    #summary-section td:nth-child(3) { font-weight:600; }
-    html { scroll-behavior:smooth; }
-    a { color:var(--accent); }
-    .day { margin-top:20px; scroll-margin-top:12px; border-radius:8px; }
-    .day:target { outline:2px solid var(--accent); outline-offset:4px; }
-    .day h3 { display:flex; justify-content:space-between; align-items:baseline; gap:12px;
-              font-size:.95rem; margin:0 0 4px; }
-    .day h3 .meta { color:var(--muted); font-weight:400; font-size:.85rem; }
-    .day h3 a { font-size:.8rem; font-weight:400; }
-    .day tr.lowest td { font-weight:600; }
-    .disclaimer { margin-top:28px; font-size:.8rem; color:var(--muted); }
+    html { scroll-behavior: smooth; }
+    .muted { color: var(--pico-muted-color); }
+    #status.error { color: var(--pico-del-color); }
+
+    /* Search bar: one Pico group, with a label row whose columns match the inputs. */
+    /* `form ...[role=group]` outranks Pico's `[role=group] input:not(...)` flex rule. */
+    form .search-labels { display: flex; }
+    form .search-labels label { margin-bottom: .25rem; font-size: .85rem; color: var(--pico-muted-color);
+                                padding-left: var(--pico-form-element-spacing-horizontal); }
+    form .search-labels > *, form .search[role=group] > * { min-width: 0; }
+    form .search-labels > :nth-child(1), form .search[role=group] > :nth-child(1) { flex: 2 1 0; }
+    form .search-labels > :nth-child(2), form .search[role=group] > :nth-child(2),
+    form .search-labels > :nth-child(3), form .search[role=group] > :nth-child(3) { flex: 1 1 0; }
+    form .search-labels > :nth-child(4), form .search[role=group] > :nth-child(4) { flex: 0 0 8rem; }
+    form .search[role=group] > button { white-space: nowrap; }
+
+    /* Numbers line up in the summary table. */
+    #summary td:not(:first-child), #summary th:not(:first-child) { text-align: right; }
+    #summary { font-variant-numeric: tabular-nums; }
+
+    /* Detail: one card per qualifying call. */
+    .day { margin-top: 2rem; scroll-margin-top: 1rem; }
+    .day:target .day-head { color: var(--pico-primary); }
+    .day-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem;
+                margin-bottom: .75rem; }
+    .day-head h3 { margin: 0; font-size: 1.05rem; }
+    .day-head small { white-space: nowrap; }
+    .calls { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
+    .call { margin: 0; padding: .9rem 1rem; font-variant-numeric: tabular-nums; }
+    .call.lowest { box-shadow: 0 0 0 2px var(--pico-primary); }
+    .call .strike { font-size: 1.35rem; font-weight: 700; line-height: 1.2; }
+    .call .strike small { font-size: .75rem; font-weight: 400; color: var(--pico-muted-color); }
+    .call .pick { float: right; font-size: .7rem; color: var(--pico-primary); }
+    .call dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin: .6rem 0 0; }
+    .call dt { font-size: .7rem; font-weight: 400; color: var(--pico-muted-color); }
+    .call dd { margin: 0; font-weight: 600; }
   </style>
 </head>
 <body>
-<main>
-  <h1>Covered Call Finder</h1>
-  <p class="sub">Find calls with at least X% modeled chance of expiring out of the money.</p>
+<main class="container">
+  <hgroup>
+    <h1>Covered Call Finder</h1>
+    <p>Find calls with at least X% modeled chance of expiring out of the money.</p>
+  </hgroup>
 
   <form id="form">
-    <label>Ticker
-      <input id="ticker" required maxlength="10" placeholder="AAPL" autocomplete="off">
-    </label>
-    <label>Min % chance OTM
-      <input id="min_prob" type="number" min="50" max="99" step="1" value="80">
-    </label>
-    <label>Max days out
-      <input id="max_days" type="number" min="1" max="365" step="1" value="45">
-    </label>
-    <button id="go" type="submit">Find calls</button>
+    <div class="search-labels" aria-hidden="true">
+      <label for="ticker">Ticker</label>
+      <label for="min_prob">Min % OTM</label>
+      <label for="max_days">Max days</label>
+      <span></span>
+    </div>
+    <fieldset role="group" class="search">
+      <input id="ticker" aria-label="Ticker" required maxlength="10" value="AMZN" placeholder="AMZN" autocomplete="off">
+      <input id="min_prob" aria-label="Minimum percent chance of expiring out of the money"
+             type="number" min="50" max="99" step="1" value="90">
+      <input id="max_days" aria-label="Maximum days to expiration"
+             type="number" min="1" max="365" step="1" value="30">
+      <button id="go" type="submit">Find calls</button>
+    </fieldset>
   </form>
 
-  <div id="status" role="status"></div>
+  <p id="status" role="status" class="muted"></p>
+
   <section id="summary-section" hidden>
     <h2 id="summary-title">Lowest qualifying strike by expiration</h2>
-    <p class="hint" id="summary-hint"></p>
-    <div class="tablewrap">
+    <p class="muted"><small id="summary-hint"></small></p>
+    <div class="overflow-auto">
       <table id="summary">
         <thead>
           <tr>
-            <th>Expiration</th><th>DTE</th><th>Min strike</th><th>Bid</th>
-            <th>Prob OTM</th><th>Annualized</th>
+            <th scope="col">Expiration</th><th scope="col">DTE</th><th scope="col">Min strike</th>
+            <th scope="col">Premium</th><th scope="col">Prob OTM</th><th scope="col">Annualized</th>
           </tr>
         </thead>
         <tbody></tbody>
@@ -84,46 +89,64 @@
 
   <section id="results-section" hidden>
     <h2>All qualifying calls by expiration</h2>
-    <p class="hint">Every strike that meets your target, lowest strike first. Bold row = the summary pick.</p>
+    <p class="muted"><small>Every strike that meets your target, lowest strike first. Outlined = the summary pick.</small></p>
     <div id="days"></div>
   </section>
 
   <template id="day-template">
     <section class="day">
-      <h3><span><span class="title"></span> <span class="meta"></span></span><a href="#summary-title">↑ Summary</a></h3>
-      <div class="tablewrap">
-        <table>
-          <thead>
-            <tr>
-              <th>Expiration</th><th>DTE</th><th>Strike</th><th>Bid</th>
-              <th>Prob OTM</th><th>Annualized</th>
-            </tr>
-          </thead>
-          <tbody></tbody>
-        </table>
+      <div class="day-head">
+        <h3><span class="title"></span> <small class="meta muted"></small></h3>
+        <small><a href="#summary-title">↑ Summary</a></small>
       </div>
+      <div class="calls"></div>
     </section>
   </template>
 
-  <p class="disclaimer">
-    Probabilities are model estimates (Black-Scholes using implied volatility), not guarantees.
-    Market data may be delayed or inaccurate. This is not financial advice.
-  </p>
+  <template id="call-template">
+    <article class="call">
+      <div class="strike"><span class="value"></span> <small>strike</small><span class="pick" hidden>Summary pick</span></div>
+      <dl>
+        <div><dt>Prob OTM</dt><dd class="prob"></dd></div>
+        <div><dt>Premium</dt><dd class="premium"></dd></div>
+        <div><dt>Annualized</dt><dd class="annualized"></dd></div>
+      </dl>
+    </article>
+  </template>
+
+  <footer>
+    <small class="muted">
+      Probabilities are model estimates (Black-Scholes using implied volatility), not guarantees.
+      Premium is the bid × 100 shares per contract. Market data may be delayed or inaccurate.
+      This is not financial advice.
+    </small>
+  </footer>
 </main>
 
 <script>
   const $ = (id) => document.getElementById(id);
   const pct = (x, d = 1) => (x * 100).toFixed(d) + "%";
+  const usd = (x, d = 2) => "$" + x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+
+  // "2026-11-23" -> "November 23, 2026". Built from parts so it stays in local time
+  // (new Date("2026-11-23") would parse as UTC and can show the previous day).
+  const dateFmt = new Intl.DateTimeFormat("en-US", { month: "long", day: "2-digit", year: "numeric" });
+  const fmtDate = (iso) => {
+    const [y, m, d] = iso.split("-").map(Number);
+    return dateFmt.format(new Date(y, m - 1, d));
+  };
+
+  // Per-contract premium: bid x 100 shares, shown the same way everywhere.
+  const premium = (r) => usd(Math.round(r.bid * 100), 0);
 
   const dayId = (expiration) => "exp-" + expiration;
 
   // Cells may be plain values or DOM nodes (e.g. links).
-  function fillTable(table, rows, toCells, rowClass = () => "") {
+  function fillTable(table, rows, toCells) {
     const tbody = table.querySelector("tbody");
     tbody.replaceChildren();
     for (const r of rows) {
       const tr = document.createElement("tr");
-      tr.className = rowClass(r);
       for (const c of toCells(r)) {
         const td = document.createElement("td");
         if (c instanceof Node) td.appendChild(c);
@@ -137,26 +160,39 @@
   function linkTo(expiration) {
     const a = document.createElement("a");
     a.href = "#" + dayId(expiration);
-    a.textContent = expiration;
+    a.textContent = fmtDate(expiration);
     return a;
   }
 
-  // One table per expiration, in summary (date) order, rows sorted by strike.
-  function renderDays(summaryRows, results, toCells) {
+  function callCard(r, isPick) {
+    const card = $("call-template").content.firstElementChild.cloneNode(true);
+    card.querySelector(".value").textContent = usd(r.strike);
+    card.querySelector(".prob").textContent = pct(r.prob_otm);
+    card.querySelector(".premium").textContent = premium(r);
+    card.querySelector(".annualized").textContent = pct(r.annualized_yield);
+    if (isPick) {
+      card.classList.add("lowest");
+      card.querySelector(".pick").hidden = false;
+    }
+    return card;
+  }
+
+  // One section per expiration, in summary (date) order, cards sorted by strike.
+  function renderDays(summaryRows, results) {
     const byDate = new Map(summaryRows.map((s) => [s.expiration, []]));
     for (const r of results) byDate.get(r.expiration)?.push(r);
 
-    const days = $("days"), template = $("day-template");
+    const days = $("days");
     days.replaceChildren();
     for (const s of summaryRows) {
       const rows = byDate.get(s.expiration).sort((a, b) => a.strike - b.strike);
-      const day = template.content.firstElementChild.cloneNode(true);
+      const day = $("day-template").content.firstElementChild.cloneNode(true);
       day.id = dayId(s.expiration);
-      day.querySelector(".title").textContent = s.expiration;
+      day.querySelector(".title").textContent = fmtDate(s.expiration);
       day.querySelector(".meta").textContent =
         `${s.days_to_expiry} DTE · ${rows.length} call${rows.length === 1 ? "" : "s"}`;
-      fillTable(day.querySelector("table"), rows, toCells,
-                (r) => (r.strike === s.strike ? "lowest" : ""));
+      const calls = day.querySelector(".calls");
+      for (const r of rows) calls.appendChild(callCard(r, r.strike === s.strike));
       days.appendChild(day);
     }
   }
@@ -170,8 +206,9 @@
       max_days: $("max_days").value,
     });
 
+    $("go").setAttribute("aria-busy", "true");
     $("go").disabled = true;
-    status.className = "";
+    status.className = "muted";
     status.textContent = "Loading options chain...";
     summary.hidden = results.hidden = true;
 
@@ -188,19 +225,18 @@
 
       $("summary-hint").textContent =
         `The lowest strike on each date with at least a ${body.min_prob}% modeled chance of expiring OTM (the most premium for your target).`;
-      // All tables share one column format.
-      const toCells = (r) => [
-        r.expiration, r.days_to_expiry, r.strike.toFixed(2), r.bid.toFixed(2),
-        pct(r.prob_otm), pct(r.annualized_yield, 1),
-      ];
-      // Summary dates link down to their detail table.
-      fillTable($("summary"), body.by_expiration, (r) => [linkTo(r.expiration), ...toCells(r).slice(1)]);
-      renderDays(body.by_expiration, body.results, toCells);
+      // Summary dates link down to their detail section.
+      fillTable($("summary"), body.by_expiration, (r) => [
+        linkTo(r.expiration), r.days_to_expiry, r.strike.toFixed(2), premium(r),
+        pct(r.prob_otm), pct(r.annualized_yield),
+      ]);
+      renderDays(body.by_expiration, body.results);
       summary.hidden = results.hidden = false;
     } catch (err) {
       status.className = "error";
       status.textContent = err.message;
     } finally {
+      $("go").removeAttribute("aria-busy");
       $("go").disabled = false;
     }
   });
