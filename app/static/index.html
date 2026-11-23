@@ -104,6 +104,7 @@
   </template>
 
   <footer>
+    <p id="freshness" class="muted" hidden><small></small></p>
     <small class="muted">
       Probabilities are model estimates (Black-Scholes using implied volatility), not guarantees.
       Premium is the bid × 100 shares per contract. Market data may be delayed or inaccurate.
@@ -189,6 +190,30 @@
     }
   }
 
+  // "Market data as of 3:42 PM EST · 2 min ago". Shown in market (New York) time, and
+  // the "ago" part ticks so the note stays honest if the page is left open.
+  const marketTime = new Intl.DateTimeFormat("en-US", {
+    hour: "numeric", minute: "2-digit", timeZone: "America/New_York", timeZoneName: "short",
+  });
+  let freshnessTimer = null;
+  function showFreshness(isoUtc) {
+    const note = $("freshness"), fetched = new Date(isoUtc);
+    const render = () => {
+      const mins = Math.floor((Date.now() - fetched) / 60000);
+      const ago = mins < 1 ? "just now" : `${mins} min ago`;
+      note.firstElementChild.textContent =
+        `Market data as of ${marketTime.format(fetched)} · ${ago}. Quotes may be delayed up to 15 minutes.`;
+    };
+    clearInterval(freshnessTimer);
+    render();
+    freshnessTimer = setInterval(render, 30000);
+    note.hidden = false;
+  }
+  function hideFreshness() {
+    clearInterval(freshnessTimer);
+    $("freshness").hidden = true;
+  }
+
   $("form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const status = $("status"), results = $("results-section");
@@ -203,6 +228,7 @@
     status.className = "muted";
     status.textContent = "Loading options chain...";
     results.hidden = true;
+    hideFreshness();
 
     try {
       const res = await fetch("/api/recommendations?" + params);
@@ -213,6 +239,7 @@
       status.textContent = n
         ? `${body.ticker} at $${body.spot.toFixed(2)}: ${n} calls with ≥${body.min_prob}% chance of expiring OTM across ${body.by_expiration.length} expirations.`
         : `${body.ticker} at $${body.spot.toFixed(2)}: no calls meet the criteria. Try a lower probability or longer window.`;
+      showFreshness(body.data_as_of);
       if (!n) return;
 
       $("results-hint").textContent =

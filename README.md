@@ -37,6 +37,15 @@ export APCA_API_SECRET_KEY=...
 Without credentials the app falls back to `yfinance`, which works from a home connection but is
 rate-limited on cloud hosts. Never commit keys; `.env` and `.env.*` are git-ignored.
 
+### Caching
+
+Market data (spot + option chain per ticker and window) is cached in memory for
+`CACHE_TTL_SECONDS` (default `300`, i.e. 5 minutes; `0` disables caching). Set it as an
+environment variable or in `.env`. Changing the probability target re-filters cached data
+without another API call. The cache is per process: if the app runs on several instances,
+move it to a shared store such as Render Key Value. API responses include `data_as_of`
+and `cached`, and the UI shows when the data was last received.
+
 ## Test
 
 ```bash
@@ -49,6 +58,7 @@ pytest
 |------|---------|
 | `app/analysis.py` | Pure probability + filtering logic (add new algorithms here) |
 | `app/data.py` | `OptionsProvider` protocol, Alpaca and yfinance implementations (swap/cache/store here) |
+| `app/cache.py` | In-memory TTL cache for market data |
 | `app/main.py` | FastAPI routes, input validation, error mapping |
 | `app/static/index.html` | The UI |
 | `tests/` | Unit tests plus API tests with a fake provider (no network) |

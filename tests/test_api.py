@@ -4,13 +4,18 @@ from fastapi.testclient import TestClient
 
 from app.analysis import Contract
 from app.data import ProviderError, TickerNotFound
-from app.main import app, get_provider
+from app.cache import TTLCache
+from app.main import app, get_cache, get_provider
 
 client = TestClient(app)
 
 
 class FakeProvider:
+    def __init__(self):
+        self.spot_calls = 0
+
     def get_spot(self, ticker):
+        self.spot_calls += 1
         if ticker == "NOPE":
             raise TickerNotFound(ticker)
         if ticker == "BOOM":
@@ -26,8 +31,16 @@ class FakeProvider:
         ]
 
 
+provider = FakeProvider()
+cache = TTLCache(ttl_seconds=300)
+
+
 def setup_function():
-    app.dependency_overrides[get_provider] = lambda: FakeProvider()
+    # Fresh provider and cache per test so cached data never leaks between tests.
+    global provider, cache
+    provider, cache = FakeProvider(), TTLCache(ttl_seconds=300)
+    app.dependency_overrides[get_provider] = lambda: provider
+    app.dependency_overrides[get_cache] = lambda: cache
 
 
 def teardown_function():
@@ -98,3 +111,33 @@ def test_market_today_uses_new_york_calendar():
     assert market_today(datetime(2026, 11, 23, 5, 30, tzinfo=utc)) == date(2026, 11, 23)
     # Daylight saving time: 11:30pm EDT on Jun 30 is 03:30 UTC Jul 1.
     assert market_today(datetime(2026, 7, 1, 3, 30, tzinfo=utc)) == date(2026, 6, 30)
+
+
+def test_repeat_request_is_served_from_cache():
+    first = client.get("/api/recommendations", params={"ticker": "AAPL"}).json()
+    second = client.get("/api/recommendations", params={"ticker": "aapl"}).json()
+    assert first["cached"] is False and second["cached"] is True
+    assert second["data_as_of"] == first["data_as_of"]
+    assert first["data_as_of"].endswith("Z")
+    assert first["cache_ttl_seconds"] == 300
+    assert provider.spot_calls == 1
+
+
+def test_changing_min_prob_reuses_cached_data():
+    client.get("/api/recommendations", params={"ticker": "AAPL", "min_prob": 90})
+    r = client.get("/api/recommendations", params={"ticker": "AAPL", "min_prob": 60}).json()
+    assert r["cached"] is True and r["min_prob"] == 60
+    assert provider.spot_calls == 1
+
+
+def test_different_window_is_a_separate_fetch():
+    client.get("/api/recommendations", params={"ticker": "AAPL", "max_days": 30})
+    r = client.get("/api/recommendations", params={"ticker": "AAPL", "max_days": 60}).json()
+    assert r["cached"] is False
+    assert provider.spot_calls == 2
+
+
+def test_provider_errors_are_not_cached():
+    assert client.get("/api/recommendations", params={"ticker": "BOOM"}).status_code == 502
+    assert client.get("/api/recommendations", params={"ticker": "BOOM"}).status_code == 502
+    assert provider.spot_calls == 2

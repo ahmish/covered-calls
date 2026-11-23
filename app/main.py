@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import dataclass
 from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -11,7 +12,8 @@ from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.analysis import Candidate, best_per_expiration, find_candidates
+from app.analysis import Candidate, Contract, best_per_expiration, find_candidates
+from app.cache import TTLCache, cache_ttl_seconds
 from app.data import (
     AlpacaProvider,
     OptionsProvider,
@@ -49,6 +51,22 @@ def get_provider() -> OptionsProvider:
     return YFinanceProvider()
 
 
+@dataclass(frozen=True)
+class MarketSnapshot:
+    """Spot and chain fetched together, so probabilities use a consistent pair."""
+
+    spot: float
+    contracts: list[Contract]
+
+
+@lru_cache(maxsize=1)
+def get_cache() -> TTLCache[MarketSnapshot]:
+    # Per-process cache; TTL from CACHE_TTL_SECONDS (env or .env), default 5 minutes.
+    ttl = cache_ttl_seconds()
+    log.info("Market data cache TTL: %ss", ttl)
+    return TTLCache(ttl_seconds=ttl)
+
+
 @app.get("/api/health")
 def health() -> dict:
     return {"status": "ok"}
@@ -62,28 +80,40 @@ def recommendations(
     min_prob: float = Query(90.0, ge=50.0, le=99.0, description="Min % chance of expiring OTM"),
     max_days: int = Query(30, ge=1, le=365, description="Look-ahead window in days"),
     provider: OptionsProvider = Depends(get_provider),
+    cache: TTLCache[MarketSnapshot] = Depends(get_cache),
 ) -> dict:
     ticker = ticker.strip().upper()
     if not TICKER_RE.match(ticker):
         raise HTTPException(status_code=422, detail="Invalid ticker symbol")
 
     today = market_today()
+
+    def fetch() -> MarketSnapshot:
+        return MarketSnapshot(provider.get_spot(ticker), provider.get_calls(ticker, today, max_days))
+
     try:
-        spot = provider.get_spot(ticker)
-        contracts = provider.get_calls(ticker, today, max_days)
+        # Keyed on the market date too, so DTE never comes from a previous day's fetch.
+        # min_prob is not in the key: changing it re-filters cached data without a fetch.
+        snap = cache.get_or_fetch((ticker, max_days, today), fetch)
     except TickerNotFound:
         raise HTTPException(status_code=404, detail=f"No options data found for {ticker}")
     except ProviderError as exc:
         log.warning("Provider error for %s: %s", ticker, exc)
         raise HTTPException(status_code=502, detail="Market data provider error, try again shortly")
 
-    candidates = find_candidates(spot, contracts, min_prob / 100.0, today)
+    spot = snap.value.spot
+    candidates = find_candidates(spot, snap.value.contracts, min_prob / 100.0, today)
     return {
         "ticker": ticker,
         "spot": spot,
         "min_prob": min_prob,
         "max_days": max_days,
         "as_of": today.isoformat(),
+        # When the market data was received from the provider (UTC), and whether this
+        # response was served from the cache.
+        "data_as_of": snap.fetched_at.isoformat().replace("+00:00", "Z"),
+        "cached": snap.hit,
+        "cache_ttl_seconds": cache.ttl_seconds,
         # Summary view: one row per expiration, the highest annualized return meeting the target.
         "by_expiration": [_candidate_json(c) for c in best_per_expiration(candidates)],
         "results": [_candidate_json(c) for c in candidates],
