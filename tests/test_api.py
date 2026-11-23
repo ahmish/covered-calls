@@ -71,12 +71,12 @@ def test_min_prob_out_of_range_422():
     assert r.status_code == 422
 
 
-def test_by_expiration_summary_is_lowest_qualifying_strike():
+def test_by_expiration_summary_is_highest_annualized_per_date():
     body = client.get("/api/recommendations", params={"ticker": "AAPL", "min_prob": 80}).json()
     assert len(body["by_expiration"]) == len({r["expiration"] for r in body["results"]})
-    row = body["by_expiration"][0]
-    same_date = [r["strike"] for r in body["results"] if r["expiration"] == row["expiration"]]
-    assert row["strike"] == min(same_date)
+    for row in body["by_expiration"]:
+        same_date = [r["annualized_yield"] for r in body["results"] if r["expiration"] == row["expiration"]]
+        assert row["annualized_yield"] == max(same_date)
 
 
 def test_defaults_match_form():

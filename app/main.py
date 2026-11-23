@@ -10,7 +10,7 @@ from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.analysis import Candidate, find_candidates, lowest_strike_per_expiration
+from app.analysis import Candidate, best_per_expiration, find_candidates
 from app.data import (
     AlpacaProvider,
     OptionsProvider,
@@ -74,8 +74,8 @@ def recommendations(
         "min_prob": min_prob,
         "max_days": max_days,
         "as_of": today.isoformat(),
-        # Summary view: one row per expiration, lowest strike meeting the target.
-        "by_expiration": [_candidate_json(c) for c in lowest_strike_per_expiration(candidates)],
+        # Summary view: one row per expiration, the highest annualized return meeting the target.
+        "by_expiration": [_candidate_json(c) for c in best_per_expiration(candidates)],
         "results": [_candidate_json(c) for c in candidates],
     }
 

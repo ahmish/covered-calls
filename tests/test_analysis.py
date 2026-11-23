@@ -2,7 +2,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from app.analysis import Candidate, Contract, find_candidates, lowest_strike_per_expiration, prob_otm_call
+from app.analysis import Candidate, Contract, best_per_expiration, find_candidates, prob_otm_call
 
 TODAY = date(2026, 11, 22)
 
@@ -83,17 +83,36 @@ def test_find_candidates_validates_threshold():
         find_candidates(100, [], min_prob_otm=1.5, today=TODAY)
 
 
-def _cand(exp, strike, bid=1.0):
-    return Candidate(exp, (exp - TODAY).days, strike, bid, bid + 0.1, 0.3, 0.85, bid / 100, 0.1)
+def _cand(exp, strike, annualized, prob=0.9):
+    dte = (exp - TODAY).days
+    return Candidate(exp, dte, strike, 1.0, 1.1, 0.3, prob, annualized * dte / 365, annualized)
 
 
-def test_lowest_strike_per_expiration_picks_min_strike_and_sorts_by_date():
+def test_best_per_expiration_picks_highest_annualized_and_sorts_by_date():
     near, far = TODAY + timedelta(days=7), TODAY + timedelta(days=30)
-    rows = lowest_strike_per_expiration([
-        _cand(far, 120), _cand(near, 110), _cand(far, 115), _cand(near, 105), _cand(near, 108),
+    rows = best_per_expiration([
+        _cand(far, 115, 0.08), _cand(near, 105, 0.30), _cand(far, 120, 0.05), _cand(near, 110, 0.12),
     ])
     assert [(r.expiration, r.strike) for r in rows] == [(near, 105), (far, 115)]
 
 
-def test_lowest_strike_per_expiration_empty():
-    assert lowest_strike_per_expiration([]) == []
+def test_best_per_expiration_can_prefer_a_higher_strike():
+    # AMZN 2026-11-25: the $267.50 call bid more than the $265 call, so it wins on
+    # annualized return even though it is not the lowest qualifying strike.
+    exp = TODAY + timedelta(days=3)
+    rows = best_per_expiration([
+        _cand(exp, 265.0, 0.334, prob=0.924),
+        _cand(exp, 267.5, 0.344, prob=0.935),
+        _cand(exp, 270.0, 0.182, prob=0.961),
+    ])
+    assert [r.strike for r in rows] == [267.5]
+
+
+def test_best_per_expiration_tie_goes_to_safer_strike():
+    exp = TODAY + timedelta(days=7)
+    rows = best_per_expiration([_cand(exp, 105, 0.2, prob=0.85), _cand(exp, 110, 0.2, prob=0.92)])
+    assert [r.strike for r in rows] == [110]
+
+
+def test_best_per_expiration_empty():
+    assert best_per_expiration([]) == []

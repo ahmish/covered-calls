@@ -116,15 +116,20 @@ def find_candidates(
     return results
 
 
-def lowest_strike_per_expiration(candidates: list[Candidate]) -> list[Candidate]:
-    """One row per expiration: the lowest strike that still meets the probability target.
+def best_per_expiration(candidates: list[Candidate]) -> list[Candidate]:
+    """One row per expiration: the qualifying call with the highest annualized return.
 
-    The lowest qualifying strike collects the most premium for that date, so it is the
-    natural single answer per expiration. Sorted by expiration, soonest first.
+    This is usually the lowest qualifying strike, but not always: quotes are not
+    perfectly monotonic, so a higher strike can carry a higher bid (more premium and
+    a safer strike). Ties go to the higher probability of expiring OTM.
+    Sorted by expiration, soonest first.
     """
     best: dict[date, Candidate] = {}
     for c in candidates:
         current = best.get(c.expiration)
-        if current is None or c.strike < current.strike:
+        if current is None or (c.annualized_yield, c.prob_otm) > (
+            current.annualized_yield,
+            current.prob_otm,
+        ):
             best[c.expiration] = c
     return [best[exp] for exp in sorted(best)]
