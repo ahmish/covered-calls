@@ -23,26 +23,41 @@
     form .search-labels > :nth-child(4), form .search[role=group] > :nth-child(4) { flex: 0 0 8rem; }
     form .search[role=group] > button { white-space: nowrap; }
 
-    /* Numbers line up in the summary table. */
-    #summary td:not(:first-child), #summary th:not(:first-child) { text-align: right; }
-    #summary { font-variant-numeric: tabular-nums; }
+    /* One card per expiration: header = best pick, expands to the other strikes. */
+    .exp { padding: 1rem 1.25rem; margin-bottom: 1rem; }
+    .exp summary { line-height: inherit; list-style: none; }
+    .exp summary::-webkit-details-marker { display: none; }
+    .exp summary::after { display: none; }            /* replace Pico's chevron with .toggle */
+    .exp details { margin: 0; padding: 0; border: 0; }
+    /* Pico mutes an open summary; keep the pick at full strength when expanded. */
+    .exp details > summary, .exp details[open] > summary:not(:focus) { margin-bottom: 0; color: inherit; }
+    .exp details > summary:focus-visible { outline: 2px solid var(--pico-primary); outline-offset: 4px;
+                                           border-radius: var(--pico-border-radius); }
+    .exp-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem;
+                margin-bottom: .6rem; }
+    .exp-head .date { font-weight: 700; font-size: 1.05rem; }
+    .exp-head small { color: var(--pico-muted-color); white-space: nowrap; }
+    .exp summary .toggle { color: var(--pico-primary); }
+    .toggle::after { content: " ▾"; display: inline-block; transition: transform .15s; }
+    details[open] .toggle::after { transform: rotate(180deg); }
 
-    /* Detail: one card per qualifying call. */
-    .day { margin-top: 2rem; scroll-margin-top: 1rem; }
-    .day:target .day-head { color: var(--pico-primary); }
-    .day-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem;
-                margin-bottom: .75rem; }
-    .day-head h3 { margin: 0; font-size: 1.05rem; }
-    .day-head small { white-space: nowrap; }
-    .calls { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
-    .call { margin: 0; padding: .9rem 1rem; font-variant-numeric: tabular-nums; }
-    .call.lowest { box-shadow: 0 0 0 2px var(--pico-primary); }
-    .call .strike { font-size: 1.35rem; font-weight: 700; line-height: 1.2; }
-    .call .strike small { font-size: .75rem; font-weight: 400; color: var(--pico-muted-color); }
-    .call .pick { float: right; font-size: .7rem; color: var(--pico-primary); }
-    .call dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: .5rem; margin: .6rem 0 0; }
-    .call dt { font-size: .7rem; font-weight: 400; color: var(--pico-muted-color); }
-    .call dd { margin: 0; font-weight: 600; }
+    /* Same 4 columns for the pick and the other strikes, so they read like a table. */
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: .25rem 1rem;
+             font-variant-numeric: tabular-nums; }
+    .stats .lbl { display: block; font-size: .7rem; color: var(--pico-muted-color); }
+    .stats .val { font-weight: 600; }
+    .stats.pick .val { font-size: 1.2rem; font-weight: 700; }
+    .more { margin-top: .75rem; }
+    .more .stats { padding: .45rem 0; border-top: 1px solid var(--pico-muted-border-color); }
+    .more .lbl { display: none; }                      /* desktop: columns align under the pick's labels */
+
+    /* Phone: 2x2 stat grid, and labels come back since columns no longer align. */
+    @media (max-width: 576px) {
+      .exp { padding: .9rem 1rem; }
+      .stats { grid-template-columns: repeat(2, 1fr); gap: .4rem 1rem; }
+      .more .lbl { display: block; }
+      .more .stats { padding: .6rem 0; }
+    }
   </style>
 </head>
 <body>
@@ -71,47 +86,18 @@
 
   <p id="status" role="status" class="muted"></p>
 
-  <section id="summary-section" hidden>
-    <h2 id="summary-title">Lowest qualifying strike by expiration</h2>
-    <p class="muted"><small id="summary-hint"></small></p>
-    <div class="overflow-auto">
-      <table id="summary">
-        <thead>
-          <tr>
-            <th scope="col">Expiration</th><th scope="col">DTE</th><th scope="col">Min strike</th>
-            <th scope="col">Premium</th><th scope="col">Prob OTM</th><th scope="col">Annualized</th>
-          </tr>
-        </thead>
-        <tbody></tbody>
-      </table>
-    </div>
-  </section>
-
   <section id="results-section" hidden>
-    <h2>All qualifying calls by expiration</h2>
-    <p class="muted"><small>Every strike that meets your target, lowest strike first. Outlined = the summary pick.</small></p>
-    <div id="days"></div>
+    <p class="muted"><small id="results-hint"></small></p>
+    <div id="expirations"></div>
   </section>
 
-  <template id="day-template">
-    <section class="day">
-      <div class="day-head">
-        <h3><span class="title"></span> <small class="meta muted"></small></h3>
-        <small><a href="#summary-title">↑ Summary</a></small>
-      </div>
-      <div class="calls"></div>
-    </section>
-  </template>
-
-  <template id="call-template">
-    <article class="call">
-      <div class="strike"><span class="value"></span> <small>strike</small><span class="pick" hidden>Summary pick</span></div>
-      <dl>
-        <div><dt>Prob OTM</dt><dd class="prob"></dd></div>
-        <div><dt>Premium</dt><dd class="premium"></dd></div>
-        <div><dt>Annualized</dt><dd class="annualized"></dd></div>
-      </dl>
-    </article>
+  <template id="stats-template">
+    <div class="stats">
+      <div><span class="lbl">Strike</span><span class="val strike"></span></div>
+      <div><span class="lbl">Premium</span><span class="val premium"></span></div>
+      <div><span class="lbl">Prob OTM</span><span class="val prob"></span></div>
+      <div><span class="lbl">Annualized</span><span class="val annualized"></span></div>
+    </div>
   </template>
 
   <footer>
@@ -139,67 +125,64 @@
   // Per-contract premium: bid x 100 shares, shown the same way everywhere.
   const premium = (r) => usd(Math.round(r.bid * 100), 0);
 
-  const dayId = (expiration) => "exp-" + expiration;
+  const el = (tag, className, text) => {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  };
 
-  // Cells may be plain values or DOM nodes (e.g. links).
-  function fillTable(table, rows, toCells) {
-    const tbody = table.querySelector("tbody");
-    tbody.replaceChildren();
-    for (const r of rows) {
-      const tr = document.createElement("tr");
-      for (const c of toCells(r)) {
-        const td = document.createElement("td");
-        if (c instanceof Node) td.appendChild(c);
-        else td.textContent = c;
-        tr.appendChild(td);
-      }
-      tbody.appendChild(tr);
-    }
+  // One row of the four shared columns: strike, premium, prob OTM, annualized.
+  function statsRow(r, extraClass = "") {
+    const row = $("stats-template").content.firstElementChild.cloneNode(true);
+    if (extraClass) row.classList.add(extraClass);
+    row.querySelector(".strike").textContent = usd(r.strike);
+    row.querySelector(".premium").textContent = premium(r);
+    row.querySelector(".prob").textContent = pct(r.prob_otm);
+    row.querySelector(".annualized").textContent = pct(r.annualized_yield);
+    return row;
   }
 
-  function linkTo(expiration) {
-    const a = document.createElement("a");
-    a.href = "#" + dayId(expiration);
-    a.textContent = fmtDate(expiration);
-    return a;
-  }
-
-  function callCard(r, isPick) {
-    const card = $("call-template").content.firstElementChild.cloneNode(true);
-    card.querySelector(".value").textContent = usd(r.strike);
-    card.querySelector(".prob").textContent = pct(r.prob_otm);
-    card.querySelector(".premium").textContent = premium(r);
-    card.querySelector(".annualized").textContent = pct(r.annualized_yield);
-    if (isPick) {
-      card.classList.add("lowest");
-      card.querySelector(".pick").hidden = false;
-    }
-    return card;
-  }
-
-  // One section per expiration, in summary (date) order, cards sorted by strike.
-  function renderDays(summaryRows, results) {
-    const byDate = new Map(summaryRows.map((s) => [s.expiration, []]));
+  // One card per expiration (date order). The header is that date's pick (highest
+  // annualized return, chosen by the API); the other qualifying strikes sit behind a
+  // disclosure, in strike order, so they stay out of the way until wanted.
+  function renderExpirations(picks, results) {
+    const byDate = new Map(picks.map((p) => [p.expiration, []]));
     for (const r of results) byDate.get(r.expiration)?.push(r);
 
-    const days = $("days");
-    days.replaceChildren();
-    for (const s of summaryRows) {
-      const rows = byDate.get(s.expiration).sort((a, b) => a.strike - b.strike);
-      const day = $("day-template").content.firstElementChild.cloneNode(true);
-      day.id = dayId(s.expiration);
-      day.querySelector(".title").textContent = fmtDate(s.expiration);
-      day.querySelector(".meta").textContent =
-        `${s.days_to_expiry} DTE · ${rows.length} call${rows.length === 1 ? "" : "s"}`;
-      const calls = day.querySelector(".calls");
-      for (const r of rows) calls.appendChild(callCard(r, r.strike === s.strike));
-      days.appendChild(day);
+    const list = $("expirations");
+    list.replaceChildren();
+    for (const pick of picks) {
+      const others = byDate.get(pick.expiration)
+        .filter((r) => r.strike !== pick.strike)
+        .sort((a, b) => a.strike - b.strike);
+
+      const head = el("div", "exp-head");
+      const title = el("span");
+      title.append(el("span", "date", fmtDate(pick.expiration)), " ",
+                   el("small", "", `${pick.days_to_expiry} DTE`));
+      head.appendChild(title);
+
+      const card = el("article", "exp");
+      if (others.length === 0) {
+        card.append(head, statsRow(pick, "pick"));
+      } else {
+        head.appendChild(el("small", "toggle", `${others.length} more strike${others.length === 1 ? "" : "s"}`));
+        const details = el("details");
+        const summary = el("summary");
+        summary.append(head, statsRow(pick, "pick"));
+        const more = el("div", "more");
+        for (const r of others) more.appendChild(statsRow(r));
+        details.append(summary, more);
+        card.appendChild(details);
+      }
+      list.appendChild(card);
     }
   }
 
   $("form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const status = $("status"), summary = $("summary-section"), results = $("results-section");
+    const status = $("status"), results = $("results-section");
     const params = new URLSearchParams({
       ticker: $("ticker").value.trim(),
       min_prob: $("min_prob").value,
@@ -210,7 +193,7 @@
     $("go").disabled = true;
     status.className = "muted";
     status.textContent = "Loading options chain...";
-    summary.hidden = results.hidden = true;
+    results.hidden = true;
 
     try {
       const res = await fetch("/api/recommendations?" + params);
@@ -223,15 +206,10 @@
         : `${body.ticker} at $${body.spot.toFixed(2)}: no calls meet the criteria. Try a lower probability or longer window.`;
       if (!n) return;
 
-      $("summary-hint").textContent =
-        `The lowest strike on each date with at least a ${body.min_prob}% modeled chance of expiring OTM (the most premium for your target).`;
-      // Summary dates link down to their detail section.
-      fillTable($("summary"), body.by_expiration, (r) => [
-        linkTo(r.expiration), r.days_to_expiry, r.strike.toFixed(2), premium(r),
-        pct(r.prob_otm), pct(r.annualized_yield),
-      ]);
-      renderDays(body.by_expiration, body.results);
-      summary.hidden = results.hidden = false;
+      $("results-hint").textContent =
+        `Each card shows the call with the highest annualized return on that date among those with at least a ${body.min_prob}% modeled chance of expiring OTM. Tap a card for the other qualifying strikes.`;
+      renderExpirations(body.by_expiration, body.results);
+      results.hidden = false;
     } catch (err) {
       status.className = "error";
       status.textContent = err.message;
