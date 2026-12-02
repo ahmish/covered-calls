@@ -6,6 +6,7 @@ Polygon/Tradier (or a cached/stored version) later means adding one class.
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Protocol
@@ -23,10 +24,22 @@ class ProviderError(Exception):
     pass
 
 
+@dataclass(frozen=True)
+class PricePoint:
+    """One daily close, for the price chart."""
+
+    day: date
+    close: float
+
+
 class OptionsProvider(Protocol):
     def get_spot(self, ticker: str) -> float: ...
 
     def get_calls(self, ticker: str, today: date, max_days: int) -> list[Contract]: ...
+
+    def get_history(self, ticker: str, start: date) -> list[PricePoint]:
+        """Daily closes from `start` to the latest bar, oldest first (split-adjusted)."""
+        ...
 
 
 class YFinanceProvider:
@@ -82,6 +95,20 @@ class YFinanceProvider:
                     )
                 )
         return contracts
+
+    def get_history(self, ticker: str, start: date) -> list[PricePoint]:
+        try:
+            df = self._ticker(ticker).history(start=start.isoformat(), interval="1d", auto_adjust=True)
+        except Exception as exc:
+            raise ProviderError(str(exc)) from exc
+        points = [
+            PricePoint(ts.date(), float(close))
+            for ts, close in df["Close"].items()
+            if close == close and close > 0  # drop NaN rows
+        ] if not df.empty else []
+        if not points:
+            raise TickerNotFound(f"No price history for {ticker}")
+        return points
 
 
 # Credentials come only from the environment, never from source. The names match
@@ -215,3 +242,31 @@ class AlpacaProvider:
         if not contracts:
             raise TickerNotFound(f"{ticker} has no listed calls in the next {max_days} days")
         return contracts
+
+    def get_history(self, ticker: str, start: date) -> list[PricePoint]:
+        # Daily bars are stamped at midnight New York time (e.g. 2026-06-01T04:00:00Z),
+        # so the first 10 characters are the trading date. IEX closes can differ by a
+        # few cents from the consolidated close; fine for a context chart.
+        params = {"timeframe": "1Day", "start": start.isoformat(), "feed": "iex",
+                  "adjustment": "split", "limit": 10000}
+        points: list[PricePoint] = []
+        for _ in range(ALPACA_MAX_PAGES):
+            body = self._get(f"/v2/stocks/{ticker}/bars", params)
+            for bar in body.get("bars") or []:
+                try:
+                    day = date.fromisoformat(bar["t"][:10])
+                    close = float(bar["c"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if close > 0:
+                    points.append(PricePoint(day, close))
+            token = body.get("next_page_token")
+            if not token:
+                break
+            params = {**params, "page_token": token}
+        else:
+            raise ProviderError(f"Alpaca bar pagination exceeded {ALPACA_MAX_PAGES} pages for {ticker}")
+
+        if not points:
+            raise TickerNotFound(f"No price history for {ticker}")
+        return sorted(points, key=lambda p: p.day)

@@ -29,3 +29,34 @@ def test_empty_response_without_quote_is_provider_error():
     p = provider_returning(FakeYfTicker(options=(), underlying={}))
     with pytest.raises(ProviderError):
         p.get_calls("AAPL", date(2026, 11, 22), 45)
+
+
+class FakeHistory:
+    def __init__(self, rows):
+        self.empty = not rows
+        self._rows = rows
+
+    def __getitem__(self, column):
+        assert column == "Close"
+        return self
+
+    def items(self):
+        return iter(self._rows)
+
+
+def test_history_drops_nan_rows():
+    from datetime import datetime
+
+    fake = FakeYfTicker()
+    fake.history = lambda **kw: FakeHistory([
+        (datetime(2026, 6, 1), 261.2), (datetime(2026, 6, 2), float("nan")), (datetime(2026, 6, 3), 249.99),
+    ])
+    points = provider_returning(fake).get_history("AMZN", date(2026, 6, 1))
+    assert [(p.day, p.close) for p in points] == [(date(2026, 6, 1), 261.2), (date(2026, 6, 3), 249.99)]
+
+
+def test_empty_history_is_ticker_not_found():
+    fake = FakeYfTicker()
+    fake.history = lambda **kw: FakeHistory([])
+    with pytest.raises(TickerNotFound):
+        provider_returning(fake).get_history("ZZZZ", date(2026, 6, 1))

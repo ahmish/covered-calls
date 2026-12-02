@@ -3,7 +3,7 @@ from datetime import date, timedelta
 from fastapi.testclient import TestClient
 
 from app.analysis import Contract
-from app.data import ProviderError, TickerNotFound
+from app.data import PricePoint, ProviderError, TickerNotFound
 from app.cache import TTLCache
 from app.main import app, get_cache, get_provider
 
@@ -13,6 +13,7 @@ client = TestClient(app)
 class FakeProvider:
     def __init__(self):
         self.spot_calls = 0
+        self.history_calls = 0
 
     def get_spot(self, ticker):
         self.spot_calls += 1
@@ -29,6 +30,15 @@ class FakeProvider:
             Contract(exp, 115.0, 0.8, 0.9, 0.3),
             Contract(exp, 130.0, 0.1, 0.2, 0.3),
         ]
+
+    def get_history(self, ticker, start):
+        self.history_calls += 1
+        self.history_start = start
+        if ticker == "NOPE":
+            raise TickerNotFound(ticker)
+        if ticker == "BOOM":
+            raise ProviderError("upstream down")
+        return [PricePoint(start + timedelta(days=i), 90.0 + i) for i in range(3)]
 
 
 provider = FakeProvider()
@@ -141,3 +151,28 @@ def test_provider_errors_are_not_cached():
     assert client.get("/api/recommendations", params={"ticker": "BOOM"}).status_code == 502
     assert client.get("/api/recommendations", params={"ticker": "BOOM"}).status_code == 502
     assert provider.spot_calls == 2
+
+
+def test_history_returns_daily_closes_oldest_first():
+    from app.main import market_today
+
+    body = client.get("/api/history", params={"ticker": "amzn"}).json()
+    assert body["ticker"] == "AMZN" and body["days"] == 182
+    assert [p["close"] for p in body["points"]] == [90.0, 91.0, 92.0]
+    assert body["points"][0]["date"] == (market_today() - timedelta(days=182)).isoformat()
+    assert body["data_as_of"].endswith("Z") and body["cached"] is False
+
+
+def test_history_is_cached_separately_from_the_chain():
+    client.get("/api/recommendations", params={"ticker": "AAPL"})
+    first = client.get("/api/history", params={"ticker": "AAPL"}).json()
+    second = client.get("/api/history", params={"ticker": "AAPL"}).json()
+    assert first["cached"] is False and second["cached"] is True
+    assert provider.history_calls == 1 and provider.spot_calls == 1
+
+
+def test_history_errors_map_like_recommendations():
+    assert client.get("/api/history", params={"ticker": "NOPE"}).status_code == 404
+    assert client.get("/api/history", params={"ticker": "BOOM"}).status_code == 502
+    assert client.get("/api/history", params={"ticker": "../etc"}).status_code == 422
+    assert client.get("/api/history", params={"ticker": "AAPL", "days": 3}).status_code == 422

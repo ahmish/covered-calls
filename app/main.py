@@ -3,7 +3,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -17,6 +17,7 @@ from app.cache import TTLCache, cache_ttl_seconds
 from app.data import (
     AlpacaProvider,
     OptionsProvider,
+    PricePoint,
     ProviderError,
     TickerNotFound,
     YFinanceProvider,
@@ -60,8 +61,8 @@ class MarketSnapshot:
 
 
 @lru_cache(maxsize=1)
-def get_cache() -> TTLCache[MarketSnapshot]:
-    # Per-process cache; TTL from CACHE_TTL_SECONDS (env or .env), default 5 minutes.
+def get_cache() -> TTLCache:
+    # Per-process cache shared by the chain and chart endpoints (keys are namespaced); TTL from CACHE_TTL_SECONDS (env or .env), default 5 minutes.
     ttl = cache_ttl_seconds()
     log.info("Market data cache TTL: %ss", ttl)
     return TTLCache(ttl_seconds=ttl)
@@ -80,12 +81,9 @@ def recommendations(
     min_prob: float = Query(90.0, ge=50.0, le=99.0, description="Min % chance of expiring OTM"),
     max_days: int = Query(30, ge=1, le=365, description="Look-ahead window in days"),
     provider: OptionsProvider = Depends(get_provider),
-    cache: TTLCache[MarketSnapshot] = Depends(get_cache),
+    cache: TTLCache = Depends(get_cache),
 ) -> dict:
-    ticker = ticker.strip().upper()
-    if not TICKER_RE.match(ticker):
-        raise HTTPException(status_code=422, detail="Invalid ticker symbol")
-
+    ticker = _clean_ticker(ticker)
     today = market_today()
 
     def fetch() -> MarketSnapshot:
@@ -94,12 +92,11 @@ def recommendations(
     try:
         # Keyed on the market date too, so DTE never comes from a previous day's fetch.
         # min_prob is not in the key: changing it re-filters cached data without a fetch.
-        snap = cache.get_or_fetch((ticker, max_days, today), fetch)
+        snap = cache.get_or_fetch(("chain", ticker, max_days, today), fetch)
     except TickerNotFound:
         raise HTTPException(status_code=404, detail=f"No options data found for {ticker}")
     except ProviderError as exc:
-        log.warning("Provider error for %s: %s", ticker, exc)
-        raise HTTPException(status_code=502, detail="Market data provider error, try again shortly")
+        raise _provider_failure(ticker, exc)
 
     spot = snap.value.spot
     candidates = find_candidates(spot, snap.value.contracts, min_prob / 100.0, today)
@@ -118,6 +115,47 @@ def recommendations(
         "by_expiration": [_candidate_json(c) for c in best_per_expiration(candidates)],
         "results": [_candidate_json(c) for c in candidates],
     }
+
+
+@app.get("/api/history")
+def history(
+    ticker: str,
+    days: int = Query(182, ge=7, le=730, description="Calendar days of daily closes"),
+    provider: OptionsProvider = Depends(get_provider),
+    cache: TTLCache = Depends(get_cache),
+) -> dict:
+    """Daily closes for the price chart shown above the results."""
+    ticker = _clean_ticker(ticker)
+    today = market_today()
+    start = today - timedelta(days=days)
+    try:
+        snap = cache.get_or_fetch(("history", ticker, days, today),
+                                  lambda: provider.get_history(ticker, start))
+    except TickerNotFound:
+        raise HTTPException(status_code=404, detail=f"No price history found for {ticker}")
+    except ProviderError as exc:
+        raise _provider_failure(ticker, exc)
+
+    points: list[PricePoint] = snap.value
+    return {
+        "ticker": ticker,
+        "days": days,
+        "data_as_of": snap.fetched_at.isoformat().replace("+00:00", "Z"),
+        "cached": snap.hit,
+        "points": [{"date": p.day.isoformat(), "close": p.close} for p in points],
+    }
+
+
+def _clean_ticker(ticker: str) -> str:
+    ticker = ticker.strip().upper()
+    if not TICKER_RE.match(ticker):
+        raise HTTPException(status_code=422, detail="Invalid ticker symbol")
+    return ticker
+
+
+def _provider_failure(ticker: str, exc: ProviderError) -> HTTPException:
+    log.warning("Provider error for %s: %s", ticker, exc)
+    return HTTPException(status_code=502, detail="Market data provider error, try again shortly")
 
 
 def _candidate_json(c: Candidate) -> dict:
