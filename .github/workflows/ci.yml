@@ -20,5 +20,5 @@ jobs:
       # Frontend unit tests: Node's built-in runner, no npm packages.
       - uses: actions/setup-node@v4
         with:
-          node-version: "22"
-      - run: node --test tests/js/
+          node-version: "26"
+      - run: node --test tests/js/*.test.mjs

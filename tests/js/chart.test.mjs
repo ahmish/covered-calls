@@ -1,4 +1,4 @@
-// Unit tests for the chart module's pure helpers. Run: node --test tests/js/
+// Unit tests for the chart module's pure helpers. Run: node --test tests/js/*.test.mjs
 // (Node's built-in runner, no npm packages. Importing the module touches no DOM.)
 import { test } from "node:test";
 import assert from "node:assert/strict";
