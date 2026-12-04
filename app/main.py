@@ -120,11 +120,11 @@ def recommendations(
 @app.get("/api/history")
 def history(
     ticker: str,
-    days: int = Query(182, ge=7, le=730, description="Calendar days of daily closes"),
+    days: int = Query(365, ge=28, le=1825, description="Trailing calendar days of weekly closes"),
     provider: OptionsProvider = Depends(get_provider),
     cache: TTLCache = Depends(get_cache),
 ) -> dict:
-    """Daily closes for the price chart shown above the results."""
+    """Weekly closes over the trailing year, for the price chart above the results."""
     ticker = _clean_ticker(ticker)
     today = market_today()
     start = today - timedelta(days=days)
@@ -140,6 +140,7 @@ def history(
     return {
         "ticker": ticker,
         "days": days,
+        "interval": "week",
         "data_as_of": snap.fetched_at.isoformat().replace("+00:00", "Z"),
         "cached": snap.hit,
         "points": [{"date": p.day.isoformat(), "close": p.close} for p in points],

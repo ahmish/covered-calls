@@ -48,11 +48,18 @@ def test_history_drops_nan_rows():
     from datetime import datetime
 
     fake = FakeYfTicker()
-    fake.history = lambda **kw: FakeHistory([
-        (datetime(2026, 6, 1), 261.2), (datetime(2026, 6, 2), float("nan")), (datetime(2026, 6, 3), 249.99),
-    ])
+    seen = {}
+
+    def history(**kw):
+        seen.update(kw)
+        return FakeHistory([
+            (datetime(2026, 6, 1), 261.2), (datetime(2026, 6, 8), float("nan")), (datetime(2026, 6, 15), 249.99),
+        ])
+
+    fake.history = history
     points = provider_returning(fake).get_history("AMZN", date(2026, 6, 1))
-    assert [(p.day, p.close) for p in points] == [(date(2026, 6, 1), 261.2), (date(2026, 6, 3), 249.99)]
+    assert [(p.day, p.close) for p in points] == [(date(2026, 6, 1), 261.2), (date(2026, 6, 15), 249.99)]
+    assert seen["interval"] == "1wk"
 
 
 def test_empty_history_is_ticker_not_found():

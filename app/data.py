@@ -26,9 +26,9 @@ class ProviderError(Exception):
 
 @dataclass(frozen=True)
 class PricePoint:
-    """One daily close, for the price chart."""
+    """One weekly close, for the price chart."""
 
-    day: date
+    day: date  # Monday of the week; `close` is the week's last close (so far, for this week)
     close: float
 
 
@@ -38,7 +38,7 @@ class OptionsProvider(Protocol):
     def get_calls(self, ticker: str, today: date, max_days: int) -> list[Contract]: ...
 
     def get_history(self, ticker: str, start: date) -> list[PricePoint]:
-        """Daily closes from `start` to the latest bar, oldest first (split-adjusted)."""
+        """Weekly closes from `start` to the latest bar, oldest first (split-adjusted)."""
         ...
 
 
@@ -98,7 +98,7 @@ class YFinanceProvider:
 
     def get_history(self, ticker: str, start: date) -> list[PricePoint]:
         try:
-            df = self._ticker(ticker).history(start=start.isoformat(), interval="1d", auto_adjust=True)
+            df = self._ticker(ticker).history(start=start.isoformat(), interval="1wk", auto_adjust=True)
         except Exception as exc:
             raise ProviderError(str(exc)) from exc
         points = [
@@ -244,10 +244,12 @@ class AlpacaProvider:
         return contracts
 
     def get_history(self, ticker: str, start: date) -> list[PricePoint]:
-        # Daily bars are stamped at midnight New York time (e.g. 2026-06-01T04:00:00Z),
-        # so the first 10 characters are the trading date. IEX closes can differ by a
-        # few cents from the consolidated close; fine for a context chart.
-        params = {"timeframe": "1Day", "start": start.isoformat(), "feed": "iex",
+        # Weekly bars are stamped with the week's Monday at midnight New York time
+        # (e.g. 2026-11-23T05:00:00Z), so the first 10 characters are that Monday; the
+        # close is the week's last trading day, or the latest trade for the current week.
+        # IEX closes can differ by a few cents from the consolidated close; fine for a
+        # context chart.
+        params = {"timeframe": "1Week", "start": start.isoformat(), "feed": "iex",
                   "adjustment": "split", "limit": 10000}
         points: list[PricePoint] = []
         for _ in range(ALPACA_MAX_PAGES):

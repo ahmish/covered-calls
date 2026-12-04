@@ -151,10 +151,10 @@ def test_env_takes_precedence_over_dotenv(clean_env, tmp_path):
 
 
 def bar(day, close):
-    return {"t": f"{day}T04:00:00Z", "o": close, "h": close, "l": close, "c": close, "v": 1}
+    return {"t": f"{day}T05:00:00Z", "o": close, "h": close, "l": close, "c": close, "v": 1}
 
 
-def test_get_history_parses_bars_and_paginates():
+def test_get_history_parses_weekly_bars_and_paginates():
     calls = []
 
     def handler(request):
@@ -163,17 +163,17 @@ def test_get_history_parses_bars_and_paginates():
         assert request.url.path == "/v2/stocks/AMZN/bars"
         if "page_token" not in params:
             return httpx.Response(200, json={
-                "bars": [bar("2026-06-02", 256.53), bar("2026-06-01", 261.2), {"t": "bad"}],
+                "bars": [bar("2026-06-08", 256.53), bar("2026-06-01", 261.2), {"t": "bad"}],
                 "next_page_token": "abc",
             })
-        return httpx.Response(200, json={"bars": [bar("2026-06-03", 249.99)], "next_page_token": None})
+        return httpx.Response(200, json={"bars": [bar("2026-06-15", 249.99)], "next_page_token": None})
 
     points = make_provider(handler).get_history("AMZN", date(2026, 6, 1))
 
     assert [(p.day, p.close) for p in points] == [
-        (date(2026, 6, 1), 261.2), (date(2026, 6, 2), 256.53), (date(2026, 6, 3), 249.99),
+        (date(2026, 6, 1), 261.2), (date(2026, 6, 8), 256.53), (date(2026, 6, 15), 249.99),
     ]
-    assert calls[0]["timeframe"] == "1Day" and calls[0]["feed"] == "iex"
+    assert calls[0]["timeframe"] == "1Week" and calls[0]["feed"] == "iex"
     assert calls[0]["adjustment"] == "split" and calls[0]["start"] == "2026-06-01"
     assert calls[1]["page_token"] == "abc"
 

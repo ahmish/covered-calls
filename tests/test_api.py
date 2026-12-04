@@ -38,7 +38,7 @@ class FakeProvider:
             raise TickerNotFound(ticker)
         if ticker == "BOOM":
             raise ProviderError("upstream down")
-        return [PricePoint(start + timedelta(days=i), 90.0 + i) for i in range(3)]
+        return [PricePoint(start + timedelta(weeks=i), 90.0 + i) for i in range(3)]
 
 
 provider = FakeProvider()
@@ -153,13 +153,13 @@ def test_provider_errors_are_not_cached():
     assert provider.spot_calls == 2
 
 
-def test_history_returns_daily_closes_oldest_first():
+def test_history_returns_weekly_closes_over_trailing_year():
     from app.main import market_today
 
     body = client.get("/api/history", params={"ticker": "amzn"}).json()
-    assert body["ticker"] == "AMZN" and body["days"] == 182
+    assert body["ticker"] == "AMZN" and body["days"] == 365 and body["interval"] == "week"
     assert [p["close"] for p in body["points"]] == [90.0, 91.0, 92.0]
-    assert body["points"][0]["date"] == (market_today() - timedelta(days=182)).isoformat()
+    assert body["points"][0]["date"] == (market_today() - timedelta(days=365)).isoformat()
     assert body["data_as_of"].endswith("Z") and body["cached"] is False
 
 
@@ -176,3 +176,4 @@ def test_history_errors_map_like_recommendations():
     assert client.get("/api/history", params={"ticker": "BOOM"}).status_code == 502
     assert client.get("/api/history", params={"ticker": "../etc"}).status_code == 422
     assert client.get("/api/history", params={"ticker": "AAPL", "days": 3}).status_code == 422
+    assert client.get("/api/history", params={"ticker": "AAPL", "days": 5000}).status_code == 422

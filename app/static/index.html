@@ -127,7 +127,7 @@
       <summary>View as table</summary>
       <div class="chart-table-scroll">
         <table class="striped">
-          <thead><tr><th scope="col">Date</th><th scope="col">Close</th></tr></thead>
+          <thead><tr><th scope="col">Week</th><th scope="col">Close</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
@@ -260,9 +260,10 @@
   }
 
   // ---- Price chart ---------------------------------------------------------------
-  // One series (daily close), drawn as inline SVG: a 2px accent line, hairline grid,
-  // a crosshair + tooltip that snaps to the nearest trading day (mouse, touch or
-  // arrow keys), and a table view so no value is reachable only by hovering.
+  // One series (weekly close), drawn as inline SVG: a 2px accent line, hairline grid,
+  // a crosshair + tooltip that snaps to the nearest week (mouse, touch or arrow keys),
+  // and a table view so no value is reachable only by hovering. Each point is dated by
+  // its week's Monday; the latest week is still in progress, so it's marked "so far".
   const SVG_NS = "http://www.w3.org/2000/svg";
   const svgEl = (tag, attrs = {}) => {
     const node = document.createElementNS(SVG_NS, tag);
@@ -288,17 +289,22 @@
   function renderChart(hist) {
     const pts = hist.points.map((p) => ({ day: parseDay(p.date), close: p.close }));
     if (pts.length < 2) return hideChart();
+    const weekEnd = new Date(pts[pts.length - 1].day);
+    weekEnd.setDate(weekEnd.getDate() + 7);
+    const latestInProgress = new Date() < weekEnd;
+    for (const p of pts) p.label = `Week of ${rangeFmt.format(p.day)}`;
+    if (latestInProgress) pts[pts.length - 1].label += " (so far)";
     chartData = { ticker: hist.ticker, pts };
 
     const first = pts[0], last = pts[pts.length - 1], change = last.close / first.close - 1;
-    $("chart-title").textContent = `${hist.ticker} daily close`;
-    $("chart-range").textContent = `${rangeFmt.format(first.day)} – ${rangeFmt.format(last.day)}`;
+    $("chart-title").textContent = `${hist.ticker} weekly close`;
+    $("chart-range").textContent = `Weeks of ${rangeFmt.format(first.day)} – ${rangeFmt.format(last.day)}`;
     $("chart-change").textContent =
       `${change >= 0 ? "▲" : "▼"} ${pct(Math.abs(change))} over ${Math.round(hist.days / 30.4)} months`;
 
     $("chart-card").querySelector("tbody").replaceChildren(...pts.slice().reverse().map((p) => {
       const tr = el("tr");
-      tr.append(el("td", "", shortDate.format(p.day)), el("td", "", usd(p.close)));
+      tr.append(el("td", "", p.label), el("td", "", usd(p.close)));
       return tr;
     }));
 
@@ -329,7 +335,7 @@
 
     const svg = svgEl("svg", {
       viewBox: `0 0 ${W} ${H}`, height: H, role: "img", tabindex: 0,
-      "aria-label": `${ticker} daily closing price from ${rangeFmt.format(pts[0].day)} to ` +
+      "aria-label": `${ticker} weekly closing price, weeks of ${rangeFmt.format(pts[0].day)} to ` +
         `${rangeFmt.format(pts[n - 1].day)}: ${usd(pts[0].close)} to ${usd(pts[n - 1].close)}, ` +
         `low ${usd(min)}, high ${usd(max)}. Values are in the table below.`,
     });
@@ -357,7 +363,7 @@
     }));
     svg.append(svgEl("circle", { class: "dot", cx: x(n - 1), cy: y(pts[n - 1].close), r: 4 }));
 
-    // Hover layer: hairline + dot + tooltip at the nearest trading day.
+    // Hover layer: hairline + dot + tooltip at the nearest week.
     const hair = svgEl("line", { class: "crosshair", y1: m.top, y2: bottom, visibility: "hidden" });
     const marker = svgEl("circle", { class: "dot", r: 4, visibility: "hidden" });
     svg.append(hair, marker);
@@ -369,7 +375,7 @@
       for (const [k, v] of [["x1", px], ["x2", px], ["visibility", "visible"]]) hair.setAttribute(k, v);
       for (const [k, v] of [["cx", px], ["cy", y(p.close)], ["visibility", "visible"]]) marker.setAttribute(k, v);
       tip.firstElementChild.textContent = usd(p.close);
-      tip.lastElementChild.textContent = shortDate.format(p.day);
+      tip.lastElementChild.textContent = p.label;
       tip.hidden = false;
       const tw = tip.offsetWidth;
       tip.style.left = `${px + 12 + tw <= W ? px + 12 : px - 12 - tw}px`;   // flip near the right edge
