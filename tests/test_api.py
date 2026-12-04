@@ -67,6 +67,15 @@ def test_index_served():
     assert "Covered Call Finder" in r.text
 
 
+def test_chart_module_served_as_javascript():
+    # Browsers refuse to run an ES module served with a non-JavaScript MIME type.
+    r = client.get("/static/chart.js")
+    assert r.status_code == 200
+    assert r.headers["content-type"].split(";")[0] in ("text/javascript", "application/javascript")
+    assert "export function createLineChart" in r.text
+    assert client.get("/static/chart.css").status_code == 200
+
+
 def test_recommendations_happy_path():
     r = client.get("/api/recommendations", params={"ticker": "aapl", "min_prob": 80})
     assert r.status_code == 200

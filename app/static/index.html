@@ -6,6 +6,7 @@
   <title>Covered Call Finder</title>
   <!-- Pico CSS v2.1.1 (MIT), vendored from npm @picocss/pico -->
   <link rel="stylesheet" href="/static/pico.min.css">
+  <link rel="stylesheet" href="/static/chart.css">
   <style>
     html { scroll-behavior: smooth; }
     .muted { color: var(--pico-muted-color); }
@@ -52,31 +53,11 @@
     .more .stats { padding: .45rem 0; border-top: 1px solid var(--pico-muted-border-color); }
     .more .lbl { display: none; }                      /* desktop: columns align under the pick's labels */
 
-    /* Price chart: one series, so one accent line (no area fill: the y-axis doesn't start at 0). */
+    /* Price chart card (the chart itself is styled by chart.css). */
     #chart-card { padding: 1rem 1.25rem; margin-bottom: 1rem; }
     .chart-head { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem;
                   margin-bottom: .5rem; flex-wrap: wrap; }
     #chart-change { font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .chart { position: relative; touch-action: pan-y; }   /* drag across to scrub, still scrolls vertically */
-    .chart svg { display: block; width: 100%; overflow: visible; }
-    .chart svg:focus { outline: none; }
-    .chart svg:focus-visible { outline: 2px solid var(--pico-primary); outline-offset: 4px;
-                               border-radius: var(--pico-border-radius); }
-    .chart .grid { stroke: var(--pico-muted-border-color); stroke-width: 1; shape-rendering: crispEdges; }
-    .chart .axis { fill: var(--pico-muted-color); font-size: 11px; font-variant-numeric: tabular-nums; }
-    .chart .line { fill: none; stroke: var(--pico-primary); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-    .chart .dot { fill: var(--pico-primary); stroke: var(--pico-card-background-color); stroke-width: 2; }
-    .chart .crosshair { stroke: var(--pico-muted-color); stroke-width: 1; shape-rendering: crispEdges; }
-    .chart-tip { position: absolute; top: 0; pointer-events: none; white-space: nowrap;
-                 padding: .3rem .55rem; border-radius: var(--pico-border-radius); font-size: .8rem;
-                 background: var(--pico-card-background-color); border: 1px solid var(--pico-muted-border-color);
-                 box-shadow: var(--pico-card-box-shadow); font-variant-numeric: tabular-nums; }
-    .chart-tip strong { display: block; }
-    .chart-tip span { color: var(--pico-muted-color); }
-    .chart-table { margin: .75rem 0 0; }
-    .chart-table summary { font-size: .85rem; }
-    .chart-table-scroll { max-height: 16rem; overflow: auto; margin-top: .5rem; }
-    .chart-table table { margin: 0; font-variant-numeric: tabular-nums; }
 
     /* Phone: 2x2 stat grid, and labels come back since columns no longer align. */
     @media (max-width: 576px) {
@@ -120,18 +101,7 @@
       <span><strong id="chart-title"></strong> <small id="chart-range" class="muted"></small></span>
       <small id="chart-change"></small>
     </div>
-    <div id="chart" class="chart">
-      <div class="chart-tip" hidden><strong></strong><span></span></div>
-    </div>
-    <details class="chart-table">
-      <summary>View as table</summary>
-      <div class="chart-table-scroll">
-        <table class="striped">
-          <thead><tr><th scope="col">Week</th><th scope="col">Close</th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
-    </details>
+    <div id="chart"></div>
   </article>
 
   <section id="results-section" hidden>
@@ -158,7 +128,9 @@
   </footer>
 </main>
 
-<script>
+<script type="module">
+  import { createLineChart, toDate } from "/static/chart.js";
+
   const $ = (id) => document.getElementById(id);
   const pct = (x, d = 1) => (x * 100).toFixed(d) + "%";
   const usd = (x, d = 2) => "$" + x.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -260,149 +232,40 @@
   }
 
   // ---- Price chart ---------------------------------------------------------------
-  // One series (weekly close), drawn as inline SVG: a 2px accent line, hairline grid,
-  // a crosshair + tooltip that snaps to the nearest week (mouse, touch or arrow keys),
-  // and a table view so no value is reachable only by hovering. Each point is dated by
-  // its week's Monday; the latest week is still in progress, so it's marked "so far".
-  const SVG_NS = "http://www.w3.org/2000/svg";
-  const svgEl = (tag, attrs = {}) => {
-    const node = document.createElementNS(SVG_NS, tag);
-    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-    return node;
-  };
-  const parseDay = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(y, m - 1, d); };
-  const monthFmt = new Intl.DateTimeFormat("en-US", { month: "short" });
+  // Weekly closes over the trailing year, drawn by the reusable chart module. Each point
+  // is dated by its week's Monday; the latest week is still in progress, so it's marked
+  // "so far".
   const rangeFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric" });
-
-  // About `count` round-number ticks (1, 2, 2.5 or 5 x 10^n apart) inside [lo, hi].
-  function niceTicks(lo, hi, count = 4) {
-    const raw = (hi - lo) / count, mag = 10 ** Math.floor(Math.log10(raw));
-    const step = [1, 2, 2.5, 5, 10].map((f) => f * mag).find((s) => s >= raw);
-    const ticks = [];
-    for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) ticks.push(+v.toFixed(10));
-    return { ticks, decimals: Number.isInteger(step) ? 0 : 2 };
-  }
-
-  let chartData = null;
-  const chartObserver = new ResizeObserver(() => drawChart());
+  const weekInProgress = (monday) => {
+    const end = new Date(monday);
+    end.setDate(end.getDate() + 7);
+    return new Date() < end;
+  };
+  const priceChart = createLineChart($("chart"), {
+    formatValue: (v) => usd(v),
+    formatTick: (v, decimals) => usd(v, decimals),
+    pointLabel: (p, i, pts) =>
+      `Week of ${rangeFmt.format(p.date)}` + (i === pts.length - 1 && weekInProgress(p.date) ? " (so far)" : ""),
+    table: { headers: ["Week", "Close"] },
+  });
 
   function renderChart(hist) {
-    const pts = hist.points.map((p) => ({ day: parseDay(p.date), close: p.close }));
-    if (pts.length < 2) return hideChart();
-    const weekEnd = new Date(pts[pts.length - 1].day);
-    weekEnd.setDate(weekEnd.getDate() + 7);
-    const latestInProgress = new Date() < weekEnd;
-    for (const p of pts) p.label = `Week of ${rangeFmt.format(p.day)}`;
-    if (latestInProgress) pts[pts.length - 1].label += " (so far)";
-    chartData = { ticker: hist.ticker, pts };
-
-    const first = pts[0], last = pts[pts.length - 1], change = last.close / first.close - 1;
+    if (hist.points.length < 2) return hideChart();
+    const first = hist.points[0], last = hist.points[hist.points.length - 1];
+    const change = last.close / first.close - 1;
     $("chart-title").textContent = `${hist.ticker} weekly close`;
-    $("chart-range").textContent = `Weeks of ${rangeFmt.format(first.day)} – ${rangeFmt.format(last.day)}`;
+    $("chart-range").textContent =
+      `Weeks of ${rangeFmt.format(toDate(first.date))} – ${rangeFmt.format(toDate(last.date))}`;
     $("chart-change").textContent =
       `${change >= 0 ? "▲" : "▼"} ${pct(Math.abs(change))} over ${Math.round(hist.days / 30.4)} months`;
-
-    $("chart-card").querySelector("tbody").replaceChildren(...pts.slice().reverse().map((p) => {
-      const tr = el("tr");
-      tr.append(el("td", "", p.label), el("td", "", usd(p.close)));
-      return tr;
-    }));
-
+    priceChart.setData(hist.points.map((p) => ({ date: p.date, value: p.close })),
+                       { description: `${hist.ticker} weekly closing price` });
     $("chart-card").hidden = false;
-    drawChart();
-    chartObserver.observe($("chart"));   // redraw when the width changes
   }
 
   function hideChart() {
-    chartData = null;
     $("chart-card").hidden = true;
-    $("chart").querySelector("svg")?.remove();
-  }
-
-  function drawChart() {
-    const box = $("chart"), W = box.clientWidth;
-    if (!chartData || !W || W === chartData.width) return;   // skip height-only resizes
-    chartData.width = W;
-    const { pts, ticker } = chartData, n = pts.length;
-    const H = W < 576 ? 180 : 220, m = { top: 10, right: 10, bottom: 24, left: 50 };
-    const iw = W - m.left - m.right, ih = H - m.top - m.bottom, bottom = m.top + ih;
-
-    const closes = pts.map((p) => p.close);
-    const min = Math.min(...closes), max = Math.max(...closes);
-    const pad = (max - min) * 0.08 || max * 0.02, lo = min - pad, hi = max + pad;
-    const x = (i) => m.left + (i * iw) / (n - 1);
-    const y = (v) => m.top + ((hi - v) / (hi - lo)) * ih;
-
-    const svg = svgEl("svg", {
-      viewBox: `0 0 ${W} ${H}`, height: H, role: "img", tabindex: 0,
-      "aria-label": `${ticker} weekly closing price, weeks of ${rangeFmt.format(pts[0].day)} to ` +
-        `${rangeFmt.format(pts[n - 1].day)}: ${usd(pts[0].close)} to ${usd(pts[n - 1].close)}, ` +
-        `low ${usd(min)}, high ${usd(max)}. Values are in the table below.`,
-    });
-    const text = (content, attrs) => { const t = svgEl("text", { class: "axis", ...attrs }); t.textContent = content; return t; };
-
-    // Y: hairline grid at round prices, labels left of the plot.
-    const { ticks, decimals } = niceTicks(lo, hi);
-    for (const t of ticks) {
-      svg.append(svgEl("line", { class: "grid", x1: m.left, x2: W - m.right, y1: y(t), y2: y(t) }),
-                 text(usd(t, decimals), { x: m.left - 8, y: y(t), "text-anchor": "end", "dominant-baseline": "middle" }));
-    }
-    // X: a label at each new month (with the year in January), thinned so they never collide.
-    svg.append(svgEl("line", { class: "grid", x1: m.left, x2: W - m.right, y1: bottom, y2: bottom }));
-    let lastLabel = -Infinity;
-    for (let i = 1; i < n; i++) {
-      const d = pts[i].day;
-      if (d.getMonth() === pts[i - 1].day.getMonth() || x(i) - lastLabel < 44 || x(i) > W - m.right - 14) continue;
-      lastLabel = x(i);
-      svg.append(text(monthFmt.format(d) + (d.getMonth() === 0 ? ` ${d.getFullYear()}` : ""),
-                      { x: x(i), y: H - 6, "text-anchor": "middle" }));
-    }
-
-    svg.append(svgEl("path", {
-      class: "line", d: pts.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.close).toFixed(1)}`).join(""),
-    }));
-    svg.append(svgEl("circle", { class: "dot", cx: x(n - 1), cy: y(pts[n - 1].close), r: 4 }));
-
-    // Hover layer: hairline + dot + tooltip at the nearest week.
-    const hair = svgEl("line", { class: "crosshair", y1: m.top, y2: bottom, visibility: "hidden" });
-    const marker = svgEl("circle", { class: "dot", r: 4, visibility: "hidden" });
-    svg.append(hair, marker);
-    const tip = box.querySelector(".chart-tip");
-    let active = null;
-    const show = (i) => {
-      active = Math.max(0, Math.min(n - 1, i));
-      const p = pts[active], px = x(active);
-      for (const [k, v] of [["x1", px], ["x2", px], ["visibility", "visible"]]) hair.setAttribute(k, v);
-      for (const [k, v] of [["cx", px], ["cy", y(p.close)], ["visibility", "visible"]]) marker.setAttribute(k, v);
-      tip.firstElementChild.textContent = usd(p.close);
-      tip.lastElementChild.textContent = p.label;
-      tip.hidden = false;
-      const tw = tip.offsetWidth;
-      tip.style.left = `${px + 12 + tw <= W ? px + 12 : px - 12 - tw}px`;   // flip near the right edge
-    };
-    const hide = () => {
-      active = null;
-      hair.setAttribute("visibility", "hidden");
-      marker.setAttribute("visibility", "hidden");
-      tip.hidden = true;
-    };
-    svg.addEventListener("pointermove", (e) => {
-      const r = svg.getBoundingClientRect();
-      show(Math.round((((e.clientX - r.left) * W) / r.width - m.left) / iw * (n - 1)));
-    });
-    svg.addEventListener("pointerleave", hide);
-    svg.addEventListener("focus", () => show(active ?? n - 1));
-    svg.addEventListener("blur", hide);
-    svg.addEventListener("keydown", (e) => {
-      const at = active ?? n - 1;
-      const next = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: n - 1 }[e.key];
-      if (next !== undefined) { e.preventDefault(); show(next); }
-      else if (e.key === "Escape") hide();
-    });
-
-    hide();
-    box.querySelector("svg")?.remove();
-    box.prepend(svg);
+    priceChart.clear();
   }
 
   let currentSearch = 0;

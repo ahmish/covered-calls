@@ -1,0 +1,30 @@
+/* Styles for chart.js (createLineChart). Uses Pico's CSS variables when present, so it
+   follows Pico's light/dark themes; the fallbacks keep it readable without Pico.
+   One series, so one accent line and no area fill (the y-axis doesn't start at 0). */
+
+.line-chart-plot { position: relative; touch-action: pan-y; }   /* drag across to scrub, still scrolls vertically */
+.line-chart svg { display: block; width: 100%; overflow: visible; }
+.line-chart svg:focus { outline: none; }
+.line-chart svg:focus-visible { outline: 2px solid var(--pico-primary, #0172ad); outline-offset: 4px;
+                                border-radius: var(--pico-border-radius, .25rem); }
+
+.line-chart .lc-grid { stroke: var(--pico-muted-border-color, #e7eaf0); stroke-width: 1; shape-rendering: crispEdges; }
+.line-chart .lc-axis { fill: var(--pico-muted-color, #646b79); font-size: 11px; font-variant-numeric: tabular-nums; }
+.line-chart .lc-line { fill: none; stroke: var(--pico-primary, #0172ad); stroke-width: 2;
+                       stroke-linejoin: round; stroke-linecap: round; }
+.line-chart .lc-dot { fill: var(--pico-primary, #0172ad); stroke: var(--pico-card-background-color, #fff); stroke-width: 2; }
+.line-chart .lc-crosshair { stroke: var(--pico-muted-color, #646b79); stroke-width: 1; shape-rendering: crispEdges; }
+
+.line-chart-tip { position: absolute; top: 0; pointer-events: none; white-space: nowrap;
+                  padding: .3rem .55rem; border-radius: var(--pico-border-radius, .25rem); font-size: .8rem;
+                  background: var(--pico-card-background-color, #fff);
+                  border: 1px solid var(--pico-muted-border-color, #e7eaf0);
+                  box-shadow: var(--pico-card-box-shadow, 0 1px 3px rgba(0, 0, 0, .12));
+                  font-variant-numeric: tabular-nums; }
+.line-chart-tip strong { display: block; }
+.line-chart-tip span { color: var(--pico-muted-color, #646b79); }
+
+.line-chart-table { margin: .75rem 0 0; }
+.line-chart-table summary { font-size: .85rem; }
+.line-chart-table-scroll { max-height: 16rem; overflow: auto; margin-top: .5rem; }
+.line-chart-table table { margin: 0; font-variant-numeric: tabular-nums; }
